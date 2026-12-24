@@ -18,7 +18,7 @@ import { withNextAction } from './orderStatus';
 
 export { formatLoginErrorMessage as formatLoginError };
 
-export let API_BASE: string = getApiCandidates()[0] || 'http://127.0.0.1:4000';
+export let API_BASE: string = getApiCandidates()[0]!;
 
 let token = '';
 const RIDER_TOKEN_SERVICE = 'hera.rider.auth';
@@ -72,13 +72,16 @@ async function fetchOnce(
   headers: Headers,
   timeoutMs = 25000,
 ) {
-  const timeout = new Promise<never>((_, reject) => {
-    setTimeout(() => reject(new Error(`API timeout (${base}${path})`)), timeoutMs);
-  });
-  return (await Promise.race([
-    fetch(`${base}${path}`, { ...init, headers }),
-    timeout,
-  ])) as Response;
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    return await fetch(`${base}${path}`, { ...init, headers, signal: controller.signal });
+  } catch (error) {
+    if (controller.signal.aborted) throw new Error(`API timeout (${base}${path})`);
+    throw error;
+  } finally {
+    clearTimeout(timeout);
+  }
 }
 
 async function request(path: string, init: RequestInit = {}, timeoutMs = 25000) {
@@ -336,6 +339,51 @@ export async function loadRiderHistory(options?: {
   return payload.items || [];
 }
 
+export async function loadRiderReviews(page = 1, limit = 20) {
+  const payload = (await request(`/rider/reviews?page=${page}&limit=${limit}`)) as {
+    summary: { averageRating: number | null; reviewCount: number; distribution: Record<string, number> | null };
+    items: Array<{ id: string; orderNumber: string; customerName: string; rating: number; comment: string; createdAt: string }>;
+  };
+  return payload;
+}
+
+export async function loadRiderOffers() {
+  const payload = (await request('/rider/offers')) as {
+    summary: { acceptedCount: number; rejectedCount: number; expiredCount: number; cancelledCount: number; acceptanceRate: number | null; denominator: number };
+    offers: Array<{ id: string; orderNumber: string; status: string; expiresAt: string; responseNote: string; customerName: string; addressLine: string }>;
+  };
+  return payload;
+}
+
+export async function respondToRiderOffer(offerId: string, response: 'accepted' | 'rejected', note?: string) {
+  return request(`/rider/offers/${encodeURIComponent(offerId)}/respond`, {
+    method: 'POST',
+    body: JSON.stringify({ response, note }),
+  }) as Promise<{ ok: boolean; offer: { id: string; status: string } }>;
+}
+
+export async function loadRiderLedger(page = 1, limit = 20) {
+  return request(`/rider/earnings-ledger?page=${page}&limit=${limit}`) as Promise<{
+    balance: { pending: number; approved: number; payable: number; paid: number; reversed: number; payoutPaid: number };
+    entries: Array<{ id: string; source: string; status: string; currency: string; grossAmount: number; commissionAmount: number; bonusAmount: number; deductionAmount: number; adjustmentAmount: number; netAmount: number; referenceKey: string; note: string; createdAt: string }>;
+    payouts: Array<{ id: string; status: string; currency: string; amount: number; method: string; reference: string; note: string; approvedAt: string | null; paidAt: string | null; reversedAt: string | null; createdAt: string }>;
+  }>;
+}
+
+export async function loadRiderPerformanceAnalytics(options?: {
+  range?: 'today' | 'yesterday' | 'week' | 'month' | 'lifetime' | 'custom';
+  from?: string;
+  to?: string;
+}) {
+  const params = new URLSearchParams();
+  if (options?.range) params.set('range', options.range);
+  if (options?.from) params.set('from', options.from);
+  if (options?.to) params.set('to', options.to);
+  const q = params.toString() ? `?${params.toString()}` : '';
+  const payload = (await request(`/rider/analytics${q}`)) as { analytics: import('../types').RiderPerformanceAnalytics };
+  return payload.analytics;
+}
+
 export async function setRiderAvailability(input: boolean | { online?: boolean; onBreak?: boolean }) {
   const body = typeof input === 'boolean' ? { online: input } : input;
   const payload = (await request('/rider/availability', {
@@ -473,6 +521,10 @@ function normalizeOrder(raw: Record<string, unknown>): RiderOrder {
       : typeof raw.mapLng === 'number'
         ? raw.mapLng
         : null;
+  const deliveryLat =
+    typeof raw.deliveryLatitude === 'number' ? raw.deliveryLatitude : null;
+  const deliveryLng =
+    typeof raw.deliveryLongitude === 'number' ? raw.deliveryLongitude : null;
   const base = {
     ...(raw as unknown as RiderOrder),
     id: String(raw.id ?? number),
@@ -480,6 +532,8 @@ function normalizeOrder(raw: Record<string, unknown>): RiderOrder {
     items: normalizeOrderItems(raw),
     storeLatitude: storeLat,
     storeLongitude: storeLng,
+    deliveryLatitude: deliveryLat,
+    deliveryLongitude: deliveryLng,
   };
   return withNextAction(base);
 }
@@ -495,6 +549,44 @@ export async function loadRiderOrder(number: string) {
     `/rider/orders/${encodeURIComponent(number)}`,
   )) as Record<string, unknown>;
   return normalizeOrder(raw);
+}
+
+export type ParcelHandover = {
+  id: string; fromRiderId: string; toRiderId: string; reason: string; status: string;
+  createdAt: string; fromConfirmedAt: string | null; toConfirmedAt: string | null; completedAt: string | null;
+  direction: 'incoming' | 'outgoing';
+  fromRider: { id: string; name: string };
+  toRider: { id: string; name: string };
+  parcel: {
+    state: string;
+    currentRider: { id: string; name: string } | null;
+    order: { number: string; status: string; store: { id: string; name: string } };
+  };
+  canAccept: boolean;
+};
+
+export async function loadParcelHandovers() {
+  return (await request('/rider/handovers') as { handovers: ParcelHandover[] }).handovers;
+}
+
+export async function loadHandoverRiders() {
+  return (await request('/rider/handover-riders') as {
+    riders: Array<{ id: string; name: string; activeOrderCount: number }>;
+  }).riders;
+}
+
+export async function requestHandover(number: string, toRiderId: string, reason: string) {
+  return request(`/rider/orders/${encodeURIComponent(number)}/handover`, {
+    method: 'POST', body: JSON.stringify({ toRiderId, reason }),
+  });
+}
+
+export async function acceptHandover(id: string) {
+  return request(`/rider/handovers/${encodeURIComponent(id)}/accept`, { method: 'POST', body: '{}' });
+}
+
+export async function cancelHandover(id: string) {
+  return request(`/rider/handovers/${encodeURIComponent(id)}/cancel`, { method: 'POST', body: '{}' });
 }
 
 export async function confirmRiderOrder(number: string) {
@@ -514,10 +606,23 @@ export async function rejectRiderOrder(number: string, reason: string) {
 }
 
 /** Server-side pharmacy handover verification (assigned rider only). */
-export async function verifyRiderPickup(number: string, code: string) {
+export async function verifyRiderPickup(
+  number: string,
+  code: string,
+  options?: {
+    packageId?: string;
+    itemQuantities?: Array<{ sku?: string; productId?: string | null; actualQuantity: number }>;
+    condition?: 'intact' | 'damaged';
+  },
+) {
   return request(`/rider/orders/${encodeURIComponent(number)}/verify-pickup`, {
     method: 'POST',
-    body: JSON.stringify({ code }),
+    body: JSON.stringify({
+      code,
+      ...(options?.packageId ? { packageId: options.packageId } : {}),
+      ...(options?.itemQuantities ? { itemQuantities: options.itemQuantities } : {}),
+      ...(options?.condition ? { condition: options.condition } : {}),
+    }),
   }) as Promise<{
     ok: boolean;
     alreadyVerified?: boolean;
@@ -525,6 +630,22 @@ export async function verifyRiderPickup(number: string, code: string) {
     verifiedAt?: string;
     order?: RiderOrder;
   }>;
+}
+
+export async function rejectRiderPickup(
+  number: string,
+  input: {
+    reason: string;
+    packageId?: string;
+    condition?: 'intact' | 'damaged';
+    note?: string;
+  },
+) {
+  const payload = (await request(`/rider/orders/${encodeURIComponent(number)}/reject-pickup`, {
+    method: 'POST',
+    body: JSON.stringify(input),
+  })) as { ok: boolean; order: Record<string, unknown> };
+  return { ok: payload.ok, order: normalizeOrder(payload.order) };
 }
 
 export async function pickupRiderOrder(number: string) {
@@ -554,7 +675,9 @@ export type DeliveryExceptionReason =
   | 'incorrect_address'
   | 'customer_not_answering'
   | 'customer_refused'
+  | 'damaged_package'
   | 'order_damaged'
+  | 'pharmacy_delay'
   | 'cannot_reach_destination'
   | 'other';
 
@@ -562,12 +685,46 @@ export async function reportDeliveryException(
   number: string,
   reason: DeliveryExceptionReason,
   note?: string,
+  options?: {
+    photo?: { uri: string; type?: string; fileName?: string } | null;
+    lat?: number | null;
+    lng?: number | null;
+  },
 ) {
+  if (options?.photo) {
+    const form = new FormData();
+    form.append('reason', reason);
+    if (note?.trim()) form.append('note', note.trim());
+    if (options.lat != null) form.append('lat', String(options.lat));
+    if (options.lng != null) form.append('lng', String(options.lng));
+    form.append('photo', {
+      uri: options.photo.uri,
+      type: options.photo.type || 'image/jpeg',
+      name: options.photo.fileName || 'exception-evidence.jpg',
+    } as unknown as Blob);
+    const raw = (await request(`/rider/orders/${encodeURIComponent(number)}/exception`, {
+      method: 'POST',
+      body: form,
+    })) as Record<string, unknown>;
+    return normalizeOrder(raw);
+  }
   const raw = (await request(`/rider/orders/${encodeURIComponent(number)}/exception`, {
     method: 'POST',
-    body: JSON.stringify({ reason, note: note?.trim() || undefined }),
+    body: JSON.stringify({
+      reason,
+      note: note?.trim() || undefined,
+      ...(options?.lat != null && options?.lng != null ? { lat: options.lat, lng: options.lng } : {}),
+    }),
   })) as Record<string, unknown>;
   return normalizeOrder(raw);
+}
+
+export async function initiateReturnToPharmacy(number: string, note?: string) {
+  const payload = (await request(`/rider/orders/${encodeURIComponent(number)}/return-initiate`, {
+    method: 'POST',
+    body: JSON.stringify({ note: note?.trim() || undefined }),
+  })) as { ok: boolean; order: Record<string, unknown> };
+  return { ok: Boolean(payload.ok), order: normalizeOrder(payload.order) };
 }
 
 export async function markRiderArrived(number: string) {
@@ -633,9 +790,10 @@ export async function uploadDeliveryProof(
     uri: string;
     type?: string;
     fileName?: string;
+    cleanup?: () => Promise<void>;
   },
   meta?: {
-    kind?: 'photo' | 'signature' | 'failed_evidence';
+    kind?: 'photo' | 'signature' | 'failed_evidence' | 'pickup_damage';
     lat?: number | null;
     lng?: number | null;
     note?: string;
@@ -651,11 +809,17 @@ export async function uploadDeliveryProof(
   if (meta?.lat != null) form.append('lat', String(meta.lat));
   if (meta?.lng != null) form.append('lng', String(meta.lng));
   if (meta?.note) form.append('note', meta.note);
-  const payload = (await request(`/rider/orders/${encodeURIComponent(number)}/proof`, {
-    method: 'POST',
-    body: form,
-  })) as { proof: { id: string; createdAt: string }; order: Record<string, unknown> };
-  return { ...payload, order: normalizeOrder(payload.order) };
+  try {
+    const payload = (await request(`/rider/orders/${encodeURIComponent(number)}/proof`, {
+      method: 'POST',
+      body: form,
+    })) as { proof: { id: string; createdAt: string }; order: Record<string, unknown> };
+    return { ...payload, order: normalizeOrder(payload.order) };
+  } finally {
+    if (photo.cleanup) {
+      await photo.cleanup().catch(() => undefined);
+    }
+  }
 }
 
 export async function failDelivery(
@@ -722,6 +886,22 @@ export async function loadRiderShiftHistory() {
   return payload.shifts || [];
 }
 
+export async function loadRiderShiftHours(input?: { date?: string; from?: string; to?: string }) {
+  const params = new URLSearchParams();
+  if (input?.date) params.set('date', input.date);
+  if (input?.from) params.set('from', input.from);
+  if (input?.to) params.set('to', input.to);
+  const q = params.toString() ? `?${params.toString()}` : '';
+  return request(`/rider/shift/hours${q}`) as Promise<{
+    timezone: string;
+    from: string;
+    to: string;
+    today: { date: string; workedMs: number; breakMs: number; shiftCount: number };
+    days: Array<{ date: string; workedMs: number; breakMs: number; shiftCount: number }>;
+    totals: { workedMs: number; breakMs: number; shiftCount: number };
+  }>;
+}
+
 export async function startRiderShift(scheduleId?: string) {
   const payload = (await request('/rider/shift/start', {
     method: 'POST',
@@ -769,6 +949,22 @@ export async function optimizeRiderRoute(input?: {
       geometry: { type: string; coordinates: Array<[number, number]> } | null;
       legs: Array<{ fromId: string; toId: string; distanceKm: number; durationSec: number }>;
       warning?: string;
+      marketplacePlan?: {
+        distanceKm: number;
+        durationSec: number;
+        unavailableReason: string | null;
+        stops: Array<{
+          id: string;
+          sequence: number;
+          kind: 'pickup' | 'delivery';
+          label: string;
+          orderNumbers: string[];
+          lat: number;
+          lng: number;
+          legKm: number;
+          legSeconds: number;
+        }>;
+      };
       stops: Array<{
         sequence: number;
         orderNumber: string;
@@ -835,18 +1031,26 @@ export async function downloadDeliveryProof(number: string, proofId: string) {
 
 export async function loadCodWallet() {
   return request('/rider/cod/wallet') as Promise<{
+    totalCollected: number;
+    submittedPending: number;
+    reconciledTotal: number;
     unsubmittedTotal: number;
+    stores: Array<{ id: string; name: string }>;
     eligible: Array<{
       orderNumber: string;
       collectedAmount: number;
       collectedAt: string;
       customerName: string;
+      storeId: string;
+      storeName: string;
     }>;
     submitted: Array<{
       orderNumber: string;
       collectedAmount: number;
       collectedAt: string;
       submissionId: string | null;
+      storeId: string;
+      storeName: string;
     }>;
   }>;
 }
@@ -872,6 +1076,136 @@ export async function submitCodCash(orderNumbers: string[], note?: string) {
     body: JSON.stringify({ orderNumbers, note }),
   })) as { submission: Record<string, unknown> };
   return payload.submission;
+}
+
+export type CodDailySettlementRow = {
+  id: string;
+  reference: string;
+  settlementDate: string;
+  storeId: string;
+  storeName: string;
+  expectedCod: number;
+  collectedCod: number;
+  submittedCash: number;
+  reconciledCash: number;
+  remainingCash: number;
+  discrepancyTotal: number;
+  orderCount: number;
+  status: string;
+  note: string;
+  reviewNote: string;
+  createdAt: string;
+};
+
+export type CodDailySettlementPreview = {
+  settlementDate: string;
+  storeId: string;
+  shiftId: string | null;
+  orderCount: number;
+  expectedCod: number;
+  collectedCod: number;
+  submittedCash: number;
+  reconciledCash: number;
+  remainingCash: number;
+  discrepancyTotal: number;
+  existingSettlement: CodDailySettlementRow | null;
+};
+
+export async function loadDailySettlementPreview(date?: string, storeId?: string) {
+  const params = new URLSearchParams();
+  if (date) params.set('date', date);
+  if (storeId) params.set('storeId', storeId);
+  const qs = params.size ? `?${params.toString()}` : '';
+  const payload = (await request(`/rider/cod/settlement/preview${qs}`)) as {
+    preview: CodDailySettlementPreview;
+  };
+  return payload.preview;
+}
+
+export async function loadDailySettlements() {
+  const payload = (await request('/rider/cod/settlements')) as {
+    settlements: CodDailySettlementRow[];
+  };
+  return payload.settlements ?? [];
+}
+
+export async function submitDailySettlement(input?: { date?: string; storeId?: string; note?: string }) {
+  const payload = (await request('/rider/cod/settlements', {
+    method: 'POST',
+    body: JSON.stringify(input ?? {}),
+  })) as { settlement: CodDailySettlementRow };
+  return payload.settlement;
+}
+
+export type CodDiscrepancyCategory =
+  | 'short_cash'
+  | 'excess_cash'
+  | 'missing_collection'
+  | 'incorrect_amount'
+  | 'duplicate_tx';
+
+export type CodDiscrepancyRow = {
+  id: string;
+  reference: string;
+  orderNumber: string;
+  submissionReference: string | null;
+  category: CodDiscrepancyCategory;
+  expectedAmount: number | null;
+  actualAmount: number | null;
+  explanation: string;
+  hasEvidence: boolean;
+  status: string;
+  adminNote: string;
+  createdAt: string;
+};
+
+export async function loadCodDiscrepancies() {
+  const payload = (await request('/rider/cod/discrepancies')) as {
+    discrepancies: CodDiscrepancyRow[];
+  };
+  return payload.discrepancies ?? [];
+}
+
+export async function reportCodDiscrepancy(input: {
+  category: CodDiscrepancyCategory;
+  explanation: string;
+  storeId?: string;
+  orderNumber?: string;
+  expectedAmount?: number;
+  actualAmount?: number;
+  evidence?: { uri: string; type?: string; fileName?: string };
+}) {
+  if (input.evidence) {
+    const form = new FormData();
+    form.append('category', input.category);
+    form.append('explanation', input.explanation);
+    if (input.storeId) form.append('storeId', input.storeId);
+    if (input.orderNumber) form.append('orderNumber', input.orderNumber);
+    if (input.expectedAmount != null) form.append('expectedAmount', String(input.expectedAmount));
+    if (input.actualAmount != null) form.append('actualAmount', String(input.actualAmount));
+    form.append('evidence', {
+      uri: input.evidence.uri,
+      type: input.evidence.type || 'image/jpeg',
+      name: input.evidence.fileName || 'discrepancy-evidence.jpg',
+    } as unknown as Blob);
+    const payload = (await request('/rider/cod/discrepancies', {
+      method: 'POST',
+      body: form,
+    })) as { discrepancy: CodDiscrepancyRow };
+    return payload.discrepancy;
+  }
+  const payload = (await request('/rider/cod/discrepancies', {
+    method: 'POST',
+    body: JSON.stringify({
+      category: input.category,
+      explanation: input.explanation,
+      ...(input.storeId ? { storeId: input.storeId } : {}),
+      ...(input.orderNumber ? { orderNumber: input.orderNumber } : {}),
+      ...(input.expectedAmount != null ? { expectedAmount: input.expectedAmount } : {}),
+      ...(input.actualAmount != null ? { actualAmount: input.actualAmount } : {}),
+    }),
+  })) as { discrepancy: CodDiscrepancyRow };
+  return payload.discrepancy;
 }
 
 export async function postRiderLocation(latitude: number, longitude: number) {

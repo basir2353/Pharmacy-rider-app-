@@ -33,7 +33,7 @@ react {
     // bundleCommand = "ram-bundle"
     //
     //   The path to the CLI configuration file. Default is empty.
-    // bundleConfig = file(../rn-cli.config.js)
+    bundleConfig = file("../../metro.config.js")
     //
     //   The name of the generated asset file containing your JS bundle
     // bundleAssetName = "MyApplication.android.bundle"
@@ -55,6 +55,16 @@ react {
 
     /* Autolinking */
     autolinkLibrariesWithApp()
+}
+
+// React Native registers variant tasks during Android project evaluation.
+// Configure the debug task after that registration so its default cannot win.
+def riderAppProject = project
+gradle.projectsEvaluated {
+    riderAppProject.tasks.named("createBundleDebugJsAndAssets").configure {
+        bundleConfig.set(riderAppProject.file("../../metro.debug.config.js"))
+        inputs.file(riderAppProject.file("../../metro.debug.config.js"))
+    }
 }
 
 /**
@@ -83,7 +93,7 @@ android {
     namespace "com.hera.rider"
     externalNativeBuild {
         cmake {
-            buildStagingDirectory file("E:/cxx/r")
+            buildStagingDirectory file("E:/Android/Temp/hera-rider-cxx")
         }
     }
     defaultConfig {

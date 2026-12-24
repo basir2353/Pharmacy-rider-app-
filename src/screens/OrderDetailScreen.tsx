@@ -1,8 +1,7 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
-  Image,
   Linking,
   Pressable,
   ScrollView,
@@ -17,22 +16,25 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Icon } from '../components/Icon';
 import { PickupBarcodeScanner } from '../components/PickupBarcodeScanner';
+import { SignaturePad } from '../components/SignaturePad';
+import { PodVerificationPanel } from '../components/PodVerificationPanel';
+import { capturePodPhoto } from '../lib/podPhoto';
 import { Card, PrimaryButton, StatusBadge } from '../components/ui';
-import { launchCamera, launchImageLibrary } from 'react-native-image-picker';
+import { launchCamera } from 'react-native-image-picker';
 
 import {
   confirmRiderOrder,
   deliverRiderOrder,
   downloadDeliveryProof,
   isTransportFailure,
-  loadOrderMessages,
   loadRiderOrder,
   pickupRiderOrder,
-  postOrderMessage,
   rejectRiderOrder,
+  rejectRiderPickup,
   verifyRiderPickup,
   markRiderArrived,
   reportDeliveryException,
+  initiateReturnToPharmacy,
   requestDeliveryOtp,
   resendDeliveryOtp,
   failDelivery,
@@ -55,8 +57,16 @@ import {
   statusBadge,
   withNextAction,
 } from '../lib/orderStatus';
-import { verifyPickupCodeAgainstOrder } from '../lib/pickupVerify';
-import type { OrderMessage, RiderOrder } from '../types';
+import {
+  expectedPackageCode,
+  validatePickupQuantities,
+  verifyPickupCodeAgainstOrder,
+} from '../lib/pickupVerify';
+import {
+  prepareProofUploadFile,
+  signatureUploadErrorMessage,
+} from '../lib/signatureCapture';
+import type { RiderOrder } from '../types';
 import { useI18n } from '../context/I18nContext';
 import { useTheme } from '../context/ThemeContext';
 import type { AppColors } from '../theme';
@@ -111,6 +121,8 @@ const EXCEPTION_OPTIONS: { value: DeliveryExceptionReason; labelKey: Translation
   { value: 'incorrect_address', labelKey: 'order.ex.incorrect_address' },
   { value: 'customer_not_answering', labelKey: 'order.ex.customer_not_answering' },
   { value: 'customer_refused', labelKey: 'order.ex.customer_refused' },
+  { value: 'damaged_package', labelKey: 'order.ex.damaged_package' },
+  { value: 'pharmacy_delay', labelKey: 'order.ex.pharmacy_delay' },
   { value: 'order_damaged', labelKey: 'order.ex.order_damaged' },
   { value: 'cannot_reach_destination', labelKey: 'order.ex.cannot_reach_destination' },
   { value: 'other', labelKey: 'order.ex.other' },
@@ -126,8 +138,6 @@ export function OrderDetailScreen({ route, navigation }: Props) {
   useCurrencyConfig();
   const styles = useMemo(() => createStyles(colors), [colors]);
   const [order, setOrder] = useState<RiderOrder | null>(null);
-  const [messages, setMessages] = useState<OrderMessage[]>([]);
-  const [messageDraft, setMessageDraft] = useState('');
   const [loading, setLoading] = useState(true);
   const [acting, setActing] = useState(false);
   const [error, setError] = useState('');
@@ -137,42 +147,93 @@ export function OrderDetailScreen({ route, navigation }: Props) {
   const [exceptionReason, setExceptionReason] =
     useState<DeliveryExceptionReason>('customer_unavailable');
   const [exceptionNote, setExceptionNote] = useState('');
+  const [exceptionPhoto, setExceptionPhoto] = useState<{
+    uri: string;
+    type?: string;
+    fileName?: string;
+  } | null>(null);
+  const [returnNote, setReturnNote] = useState('');
+  const [returnBusy, setReturnBusy] = useState(false);
+  const issueActionInFlight = useRef(false);
   const [otpCode, setOtpCode] = useState('');
   const [otpHint, setOtpHint] = useState('');
   const [otpCooldownSec, setOtpCooldownSec] = useState(0);
   const [proofBusy, setProofBusy] = useState(false);
   const [proofMessage, setProofMessage] = useState('');
+  const [signaturePadOpen, setSignaturePadOpen] = useState(false);
+  const [signatureUploadError, setSignatureUploadError] = useState('');
+  const [podError, setPodError] = useState('');
+  const [podFailure, setPodFailure] = useState<'photo' | 'signature' | 'otp' | null>(null);
+  const [pendingPhoto, setPendingPhoto] = useState<{ uri?: string; type?: string | null; fileName?: string | null; fileSize?: number | null } | null>(null);
+  const proofInFlight = useRef(false);
+  const otpInFlight = useRef(false);
+  const photoPickerInFlight = useRef(false);
+  useEffect(() => {
+    setPendingPhoto(null);
+    setPodError('');
+    setPodFailure(null);
+    setProofMessage('');
+    setOtpHint('');
+    setPreviewUri(null);
+    setPreviewId(null);
+    setPreviewError('');
+  }, [number]);
   const [previewUri, setPreviewUri] = useState<string | null>(null);
-  const [previewLabel, setPreviewLabel] = useState('');
+  const [previewId, setPreviewId] = useState<string | null>(null);
   const [previewError, setPreviewError] = useState('');
   const [previewBusyId, setPreviewBusyId] = useState<string | null>(null);
   const [pickupCode, setPickupCode] = useState('');
+  const [packageId, setPackageId] = useState('');
+  const [itemCounts, setItemCounts] = useState<Record<string, number>>({});
+  const [packageCondition, setPackageCondition] = useState<'intact' | 'damaged'>('intact');
   const [pickupVerified, setPickupVerified] = useState(false);
   const [pickupVerifyMsg, setPickupVerifyMsg] = useState('');
   const [showPickupScanner, setShowPickupScanner] = useState(false);
   const [pickupScanBusy, setPickupScanBusy] = useState(false);
+  const [pickupRejectOpen, setPickupRejectOpen] = useState(false);
+  const [pickupRejectReason, setPickupRejectReason] = useState('');
+  const [pickupRejectBusy, setPickupRejectBusy] = useState(false);
 
-  const refresh = useCallback(async () => {
+  const refresh = useCallback(async (): Promise<boolean> => {
     setLoading(true);
     setError('');
     try {
       const detail = withNextAction(await loadRiderOrder(number));
       setOrder(detail);
-      if (detail.pickupVerification?.verified) {
+      setPackageId(expectedPackageCode(detail));
+      const initialCounts: Record<string, number> = {};
+      for (const item of detail.items || []) {
+        const key = item.sku || item.productId || item.name;
+        initialCounts[key] = 0;
+      }
+      setItemCounts(initialCounts);
+      if (detail.pickupVerification?.packageCondition === 'damaged') {
+        setPackageCondition('damaged');
+      }
+      if (detail.pickupVerification?.rejectedAt) {
+        setPickupVerified(false);
+        setPickupVerifyMsg(
+          `Package rejected at pickup: ${detail.pickupVerification.rejectionReason || 'Rejected'}`,
+        );
+      } else if (detail.pickupVerification?.verified) {
         setPickupVerified(true);
         setPickupVerifyMsg(
           detail.pickupVerification.verifiedAt
             ? `Already verified on server at ${detail.pickupVerification.verifiedAt}`
             : 'Already verified on server',
         );
+      } else {
+        setPickupVerified(false);
+        setPickupVerifyMsg('');
+        setPackageCondition('intact');
       }
       if (detail.cod?.isCod && detail.cod.expectedAmount != null) {
         setCodAmount(String(detail.cod.expectedAmount));
       }
-      const chat = await loadOrderMessages(number).catch(() => [] as OrderMessage[]);
-      setMessages(chat);
+      return true;
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not load order');
+      return false;
     } finally {
       setLoading(false);
     }
@@ -205,14 +266,43 @@ export function OrderDetailScreen({ route, navigation }: Props) {
     async (rawCode: string, options?: { fromScanner?: boolean }) => {
       const code = rawCode.trim();
       if (!code || acting || pickupScanBusy) return;
+      const itemsList = order?.items || [];
+      const qtyCheck = validatePickupQuantities(itemsList, itemCounts);
+      if (!qtyCheck.ok) {
+        setPickupVerified(false);
+        setError(qtyCheck.reason);
+        setPickupVerifyMsg(qtyCheck.reason);
+        return;
+      }
+      const damageCount =
+        order?.pickupVerification?.damageProofCount ??
+        (order?.deliveryProofs || []).filter((p) => p.kind === 'pickup_damage').length;
+      if (packageCondition === 'damaged' && damageCount < 1) {
+        const msg = 'Upload a damaged package photo before confirming a damaged pickup';
+        setError(msg);
+        setPickupVerifyMsg(msg);
+        return;
+      }
       setPickupCode(code);
       setPickupScanBusy(true);
       setActing(true);
       setError('');
       setPickupVerifyMsg('');
       try {
+        const itemQuantities = itemsList.map((item) => {
+          const key = item.sku || item.productId || item.name;
+          return {
+            sku: item.sku || undefined,
+            productId: item.productId,
+            actualQuantity: itemCounts[key] ?? 0,
+          };
+        });
         // Server authority — always verify with backend (client match is UX only).
-        const result = await verifyRiderPickup(number, code);
+        const result = await verifyRiderPickup(number, code, {
+          packageId: packageId.trim() || undefined,
+          itemQuantities: itemsList.length ? itemQuantities : undefined,
+          condition: packageCondition,
+        });
         const check = verifyPickupCodeAgainstOrder(code, order);
         setPickupVerified(true);
         setPickupVerifyMsg(
@@ -224,6 +314,15 @@ export function OrderDetailScreen({ route, navigation }: Props) {
         setOrder(detail);
         if (options?.fromScanner) setShowPickupScanner(false);
       } catch (err) {
+        if (isTransportFailure(err)) {
+          const verified = await refresh();
+          const message = verified
+            ? 'Pickup verification response was interrupted. Server state was refreshed before retrying.'
+            : 'Pickup verification response was interrupted and server state could not be checked. Refresh before retrying.';
+          setError(message);
+          setPickupVerifyMsg(message);
+          return;
+        }
         setPickupVerified(false);
         const apiErr = err as ApiError;
         const message =
@@ -241,19 +340,64 @@ export function OrderDetailScreen({ route, navigation }: Props) {
         setActing(false);
       }
     },
-    [acting, number, order, pickupScanBusy],
+    [acting, itemCounts, number, order, packageCondition, packageId, pickupScanBusy, refresh],
   );
+
+  const runRejectPickup = async () => {
+    if (pickupRejectBusy || acting) return;
+    const reason = pickupRejectReason.trim();
+    if (reason.length < 3) {
+      setError('Enter a pickup rejection reason (at least 3 characters)');
+      return;
+    }
+    setPickupRejectBusy(true);
+    setError('');
+    try {
+      const res = await rejectRiderPickup(number, {
+        reason,
+        packageId: packageId.trim() || undefined,
+        condition: packageCondition,
+      });
+      setOrder(res.order);
+      setPickupVerified(false);
+      setPickupRejectOpen(false);
+      setPickupRejectReason('');
+      setPickupVerifyMsg(`Package rejected at pickup: ${reason}`);
+      Alert.alert(
+        'Package rejected',
+        'Admin and pharmacy have been notified. This package cannot enter delivery.',
+      );
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not reject pickup package');
+    } finally {
+      setPickupRejectBusy(false);
+    }
+  };
 
   const runAction = async (action: 'confirm' | 'pickup' | 'deliver') => {
     if (acting) return;
     if (action === 'deliver') {
       const verification = order?.deliveryVerification;
+      const photos =
+        verification?.photoCount ??
+        (order?.deliveryProofs || []).filter((p) => !p.kind || p.kind === 'photo').length;
+      const signatures =
+        verification?.signatureCount ??
+        (order?.deliveryProofs || []).filter((p) => p.kind === 'signature').length;
       if (verification?.otpRequired && !verification.otpVerified) {
         setError('Verify the customer delivery OTP before completing delivery');
         return;
       }
-      if (verification?.proofRequired && (verification.proofCount ?? 0) < 1) {
+      if (verification?.proofRequired && photos < 1) {
         setError('Upload proof of delivery before completing the order');
+        return;
+      }
+      if (verification?.signatureRequired !== false && signatures < 1) {
+        setError('Capture customer signature before completing the order');
+        return;
+      }
+      if (verification?.gpsRequired !== false && !verification?.gpsVerified) {
+        setError('Delivery GPS must be verified near the customer address before completing');
         return;
       }
     }
@@ -287,7 +431,10 @@ export function OrderDetailScreen({ route, navigation }: Props) {
       setOrder(detail);
     } catch (err) {
       if (isTransportFailure(err)) {
-        setError('Network unavailable. Check connection and retry — status was not changed.');
+        const verified = await refresh();
+        setError(verified
+          ? 'The response was interrupted. Order status was refreshed from the server. Check it before retrying.'
+          : 'The response was interrupted and the latest status could not be verified. Refresh before retrying.');
       } else {
         setError(err instanceof Error ? err.message : 'Action failed');
       }
@@ -312,7 +459,10 @@ export function OrderDetailScreen({ route, navigation }: Props) {
       ]);
     } catch (err) {
       if (isTransportFailure(err)) {
-        setError('Network unavailable. Check connection and retry — status was not changed.');
+        const verified = await refresh();
+        setError(verified
+          ? 'The response was interrupted. Order status was refreshed from the server. Check it before retrying.'
+          : 'The response was interrupted and the latest status could not be verified. Refresh before retrying.');
       } else {
         setError(err instanceof Error ? err.message : 'Could not decline order');
       }
@@ -322,26 +472,97 @@ export function OrderDetailScreen({ route, navigation }: Props) {
   };
 
   const runException = async () => {
+    if (issueActionInFlight.current) return;
     if (exceptionReason === 'other' && exceptionNote.trim().length < 3) {
       setError('Describe the issue (at least 3 characters)');
       return;
     }
+    issueActionInFlight.current = true;
     setActing(true);
     setError('');
     try {
+      await pingRiderGpsNow(true).catch(() => undefined);
+      const snap = getGpsSnapshot();
       const updated = withNextAction(
-        await reportDeliveryException(number, exceptionReason, exceptionNote.trim() || undefined),
+        await reportDeliveryException(
+          number,
+          exceptionReason,
+          exceptionNote.trim() || undefined,
+          {
+            photo: exceptionPhoto,
+            lat: snap.latitude,
+            lng: snap.longitude,
+          },
+        ),
       );
       setOrder(updated);
       setExceptionNote('');
+      setExceptionPhoto(null);
       Alert.alert(
         'Issue reported',
         'Admin has been notified. The order is not marked delivered — wait for further instructions.',
       );
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not report issue');
+      if (isTransportFailure(err)) {
+        await refresh();
+        setError('The issue may have been recorded. Check the refreshed order before reporting again.');
+      } else {
+        setError(err instanceof Error ? err.message : 'Could not report issue');
+      }
     } finally {
+      issueActionInFlight.current = false;
       setActing(false);
+    }
+  };
+
+  const attachExceptionPhoto = async () => {
+    const result = await launchCamera({
+      mediaType: 'photo',
+      cameraType: 'back',
+      quality: 0.8,
+      includeBase64: false,
+      saveToPhotos: false,
+    });
+    if (result.didCancel) return;
+    if (result.errorCode) {
+      setError(result.errorMessage || 'Could not open camera');
+      return;
+    }
+    const asset = result.assets?.[0];
+    if (!asset?.uri) {
+      setError('Could not read exception photo');
+      return;
+    }
+    setExceptionPhoto({
+      uri: asset.uri,
+      type: asset.type || 'image/jpeg',
+      fileName: asset.fileName || 'exception-evidence.jpg',
+    });
+  };
+
+  const runInitiateReturn = async () => {
+    if (issueActionInFlight.current) return;
+    issueActionInFlight.current = true;
+    setReturnBusy(true);
+    setError('');
+    try {
+      const res = await initiateReturnToPharmacy(number, returnNote.trim() || undefined);
+      setOrder(withNextAction(res.order));
+      setReturnNote('');
+      Alert.alert(
+        'Return initiated',
+        'Pharmacy has been notified. Hand over the package for staff confirmation.',
+      );
+    } catch (err) {
+      if (isTransportFailure(err)) {
+        await refresh();
+        setError('Return initiation may have reached the server. Check the refreshed order before trying again.');
+      } else {
+        setError(err instanceof Error ? err.message : 'Could not initiate return');
+      }
+    } finally {
+      issueActionInFlight.current = false;
+      setReturnBusy(false);
     }
   };
 
@@ -374,7 +595,11 @@ export function OrderDetailScreen({ route, navigation }: Props) {
   };
 
   const runArrivedOtp = async () => {
+    if (otpInFlight.current) return;
+    otpInFlight.current = true;
     setActing(true);
+    setPodError('');
+    setPodFailure(null);
     setError('');
     setOtpHint('');
     try {
@@ -382,15 +607,27 @@ export function OrderDetailScreen({ route, navigation }: Props) {
       const result = await markRiderArrived(number);
       await applyOtpSendResult(result);
     } catch (err) {
-      setError(otpErrorMessage(err));
+      if (isTransportFailure(err)) {
+        const verified = await refresh();
+        setPodError(verified
+          ? 'OTP response was interrupted. Check the refreshed order status before retrying.'
+          : 'OTP response was interrupted and the latest status could not be verified. Refresh before retrying.');
+      } else {
+        setPodError(otpErrorMessage(err));
+        setPodFailure('otp');
+      }
     } finally {
+      otpInFlight.current = false;
       setActing(false);
     }
   };
 
   const runRequestOtp = async (resend = false) => {
+    if (otpInFlight.current) return;
+    otpInFlight.current = true;
     setActing(true);
-    setError('');
+    setPodError('');
+    setPodFailure(null);
     setOtpHint('');
     try {
       const result = resend
@@ -399,28 +636,50 @@ export function OrderDetailScreen({ route, navigation }: Props) {
       // Never display or store an OTP value from this response — none is returned.
       await applyOtpSendResult(result);
     } catch (err) {
-      setError(otpErrorMessage(err));
+      if (isTransportFailure(err)) {
+        await refresh();
+        setPodError('OTP request response interrupted. Check the refreshed status before resending.');
+      } else {
+        setPodError(otpErrorMessage(err));
+        setPodFailure('otp');
+      }
     } finally {
+      otpInFlight.current = false;
       setActing(false);
     }
   };
 
   const runVerifyOtp = async () => {
+    if (otpInFlight.current) return;
     if (!/^\d{6}$/.test(otpCode.trim())) {
-      setError('Enter the 6-digit delivery OTP from the customer');
+      setPodError('Enter the 6-digit delivery OTP from the customer');
       return;
     }
+    otpInFlight.current = true;
     setActing(true);
-    setError('');
+    setPodError('');
+    setPodFailure(null);
     try {
       const result = await verifyDeliveryOtp(number, otpCode.trim());
       setOrder(withNextAction(result.order));
       setOtpCode('');
+      if (!result.verified || !result.order.deliveryVerification?.otpVerified) {
+        setPodError('The server has not confirmed OTP verification. Refresh before retrying.');
+        return;
+      }
       setOtpHint('OTP verified for this order.');
       Alert.alert('OTP verified', 'You can complete delivery when COD/proof requirements are met.');
     } catch (err) {
-      setError(otpErrorMessage(err));
+      if (isTransportFailure(err)) {
+        const refreshed = await refresh();
+        setPodError(refreshed ? 'OTP response interrupted. Check the refreshed verification status before retrying.'
+          : 'OTP status could not be checked. Refresh before retrying.');
+      } else {
+        setPodError(otpErrorMessage(err));
+        setPodFailure('otp');
+      }
     } finally {
+      otpInFlight.current = false;
       setActing(false);
     }
   };
@@ -432,27 +691,38 @@ export function OrderDetailScreen({ route, navigation }: Props) {
       fileName?: string | null;
       fileSize?: number | null;
     },
-    kind: 'photo' | 'signature' | 'failed_evidence' = 'photo',
+    kind: 'photo' | 'signature' | 'failed_evidence' | 'pickup_damage' = 'photo',
   ) => {
-    if (!asset.uri) throw new Error('Could not read the selected photo');
+    if (proofInFlight.current) throw new Error('A proof upload is already in progress');
     if (asset.fileSize != null && asset.fileSize > MAX_PROOF_BYTES) {
       throw new Error('Proof image must be 5 MB or smaller');
     }
-    const mime = asset.type || 'image/jpeg';
-    if (!mime.startsWith('image/')) {
-      throw new Error('Proof must be a JPEG, PNG, or WebP image');
-    }
+
+    proofInFlight.current = true;
     setProofBusy(true);
     setProofMessage('');
-    setError('');
+    setPodError('');
+    setPodFailure(null);
+    if (kind !== 'signature') {
+      setError('');
+    }
     try {
+      const prepared = await prepareProofUploadFile({
+        uri: asset.uri || '',
+        type: asset.type,
+        fileName: asset.fileName,
+        kind,
+      });
+      // Refresh device GPS before uploading so backend POD geofence can verify capture location.
+      await pingRiderGpsNow(true).catch(() => undefined);
       const snap = getGpsSnapshot();
       const result = await uploadDeliveryProof(
         number,
         {
-          uri: asset.uri,
-          type: mime,
-          fileName: asset.fileName || `${kind}.jpg`,
+          uri: prepared.uri,
+          type: prepared.type,
+          fileName: prepared.fileName,
+          cleanup: prepared.cleanup,
         },
         {
           kind,
@@ -468,60 +738,60 @@ export function OrderDetailScreen({ route, navigation }: Props) {
             ? 'Failed-delivery evidence uploaded.'
             : 'Proof of delivery uploaded.',
       );
+      if (kind === 'signature') {
+        setSignatureUploadError('');
+      }
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not upload proof');
+      const message = err instanceof Error ? err.message : 'Could not upload proof';
+      if (kind === 'photo' || kind === 'signature') setPodFailure(kind);
+      if (isTransportFailure(err)) {
+        const verified = await refresh();
+        const retryMessage = verified
+          ? 'Upload response was interrupted. Check the refreshed evidence list before retrying.'
+          : 'Upload response was interrupted and evidence could not be verified. Refresh before retrying.';
+        if (kind === 'signature') setSignatureUploadError(retryMessage);
+        else setPodError(retryMessage);
+      } else if (kind === 'signature') {
+        setSignatureUploadError(signatureUploadErrorMessage(err));
+      } else {
+        setPodError(message);
+      }
+      throw err;
     } finally {
+      proofInFlight.current = false;
       setProofBusy(false);
     }
   };
 
-  const runPickProof = () => {
-    Alert.alert('Proof of delivery', 'Choose a photo source', [
-      {
-        text: 'Camera',
-        onPress: () => {
-          void (async () => {
-            const result = await launchCamera({
-              mediaType: 'photo',
-              cameraType: 'back',
-              quality: 0.8,
-              includeBase64: false,
-              saveToPhotos: false,
-            });
-            if (result.didCancel) return;
-            if (result.errorCode) {
-              setError(result.errorMessage || 'Could not open the camera');
-              return;
-            }
-            const asset = result.assets?.[0];
-            if (asset) await uploadProofAsset(asset);
-          })();
-        },
-      },
-      {
-        text: 'Gallery',
-        onPress: () => {
-          void (async () => {
-            const result = await launchImageLibrary({
-              mediaType: 'photo',
-              selectionLimit: 1,
-              quality: 0.8,
-              includeBase64: false,
-            });
-            if (result.didCancel) return;
-            if (result.errorCode) {
-              setError(result.errorMessage || 'Could not open the gallery');
-              return;
-            }
-            const asset = result.assets?.[0];
-            if (asset) await uploadProofAsset(asset);
-          })();
-        },
-      },
-      { text: 'Cancel', style: 'cancel' },
-    ]);
+  const pickPodPhoto = async (source: 'camera' | 'gallery') => {
+    if (photoPickerInFlight.current) return;
+    photoPickerInFlight.current = true;
+    try {
+      setPodError('');
+      const asset = await capturePodPhoto(source);
+      if (!asset) return;
+      setPendingPhoto(asset);
+      setPodFailure(null);
+    } catch (err) {
+      setPodFailure('photo');
+      setPodError(err instanceof Error ? err.message : 'Could not capture photo');
+    } finally {
+      photoPickerInFlight.current = false;
+    }
   };
-
+  const runPickProof = () => Alert.alert('Delivery photo', 'Choose a photo source', [
+    { text: 'Camera', onPress: () => void pickPodPhoto('camera') },
+    { text: 'Gallery', onPress: () => void pickPodPhoto('gallery') },
+    { text: 'Cancel', style: 'cancel' },
+  ]);
+  const openPodPreview = (proof: NonNullable<RiderOrder['deliveryProofs']>[number]) => {
+    if (previewBusyId) return;
+    setPreviewBusyId(proof.id); setPreviewError(''); setPreviewUri(null); setPreviewId(null);
+    void downloadDeliveryProof(number, proof.id)
+      .then(uri => { setPreviewUri(uri); setPreviewId(proof.id); })
+      .catch(err => setPreviewError(err instanceof Error ? err.message : 'Could not open proof preview'))
+      .finally(() => setPreviewBusyId(null));
+  };
   if (loading && !order) {
     return (
       <View style={styles.center}>
@@ -557,7 +827,12 @@ export function OrderDetailScreen({ route, navigation }: Props) {
         (verification?.signatureRequired !== false && signatureCount < 1) ||
         (verification?.gpsRequired !== false && !verification?.gpsVerified),
     );
-  const pickupBlocked = next === 'pickup' && !pickupVerified;
+  const pickupRejected = Boolean(order.pickupVerification?.rejectedAt);
+  const pickupBlocked = next === 'pickup' && (!pickupVerified || pickupRejected);
+  const pickupDamageCount =
+    order.pickupVerification?.damageProofCount ??
+    (order.deliveryProofs || []).filter((p) => p.kind === 'pickup_damage').length;
+  const qtyValidation = validatePickupQuantities(items, itemCounts);
 
   return (
     <View style={[styles.screen, { paddingTop: insets.top }]}>
@@ -577,6 +852,35 @@ export function OrderDetailScreen({ route, navigation }: Props) {
           </View>
           <StatusBadge {...badge} />
         </View>
+
+        {order.relatedOrders && order.relatedOrders.length > 1 ? (
+          <Card style={styles.block}>
+            <Text style={styles.blockTitle}>Related pharmacy orders</Text>
+            {order.relatedOrders.map((related) => (
+              <Pressable key={related.number} disabled={related.number === order.number}
+                onPress={() => navigation.push('OrderDetail', { number: related.number })}>
+                <Text style={styles.meta}>
+                  {related.storeName} · {related.number} · {related.status.replace(/_/g, ' ')}
+                </Text>
+              </Pressable>
+            ))}
+          </Card>
+        ) : null}
+
+        {order.parcelCustody ? (
+          <Card style={styles.block}>
+            <Text style={styles.blockTitle}>Parcel custody</Text>
+            <Text style={styles.meta}>Status · {order.parcelCustody.state.replace(/_/g, ' ')}</Text>
+            <Text style={styles.meta}>Current custodian · {order.parcelCustody.currentRider?.name ?? 'Pharmacy / customer'}</Text>
+            {order.parcelCustody.pickedUpAt ? <Text style={styles.meta}>Picked up · {formatProofWhen(order.parcelCustody.pickedUpAt)}</Text> : null}
+            {order.parcelCustody.history.map(event => (
+              <View key={event.id} style={{ paddingTop: 6 }}>
+                <Text style={styles.meta}>{event.kind.replace(/_/g, ' ')} · {formatProofWhen(event.createdAt)}</Text>
+                {event.reason ? <Text style={styles.meta}>{event.reason}</Text> : null}
+              </View>
+            ))}
+          </Card>
+        ) : null}
 
         <Card style={styles.block}>
           <Text style={styles.blockTitle}>{t('order.customer')}</Text>
@@ -686,44 +990,10 @@ export function OrderDetailScreen({ route, navigation }: Props) {
           </View>
         </Card>
 
-        {messages.length ? (
-          <Card style={styles.block}>
-            <Text style={styles.blockTitle}>{t('order.messages')}</Text>
-            {messages.slice(0, 5).map((msg) => (
-              <Text key={msg.id} style={styles.meta}>
-                {msg.senderName}: {msg.body}
-              </Text>
-            ))}
-          </Card>
-        ) : null}
-
         <Card style={styles.block}>
-          <Text style={styles.blockTitle}>{t('order.messageThread')}</Text>
-          <TextInput
-            style={styles.input}
-            placeholder={t('order.messagePlaceholder')}
-            placeholderTextColor={colors.textMuted}
-            value={messageDraft}
-            onChangeText={setMessageDraft}
-          />
           <PrimaryButton
-            label={t('order.sendMessage')}
-            disabled={!messageDraft.trim() || acting}
-            onPress={() => {
-              void (async () => {
-                setActing(true);
-                try {
-                  await postOrderMessage(number, messageDraft.trim());
-                  setMessageDraft('');
-                  const chat = await loadOrderMessages(number);
-                  setMessages(chat);
-                } catch (err) {
-                  setError(err instanceof Error ? err.message : 'Could not send message');
-                } finally {
-                  setActing(false);
-                }
-              })();
-            }}
+            label={t('order.messageThread')}
+            onPress={() => navigation.navigate('OrderChat', { number })}
           />
         </Card>
 
@@ -731,14 +1001,150 @@ export function OrderDetailScreen({ route, navigation }: Props) {
 
         {next === 'pickup' ? (
           <Card style={styles.block}>
-            <Text style={styles.blockTitle}>Pickup barcode / QR check</Text>
+            <Text style={styles.blockTitle}>Pickup barcode / QR & package check</Text>
+            {pickupRejected ? (
+              <View style={[styles.payBadge, { backgroundColor: colors.warningSoft, marginTop: 0, marginBottom: 10 }]}>
+                <Text style={[styles.payText, { color: colors.danger }]}>
+                  Pickup rejected: {order.pickupVerification?.rejectionReason || 'Incorrect package'} — delivery blocked.
+                </Text>
+              </View>
+            ) : null}
             <Text style={[styles.meta, { marginBottom: 8 }]}>
-              Scan or enter this order number or a medicine barcode/SKU from the bag. Unrelated
-              codes are rejected. OTP, COD and proof-of-delivery stay unchanged.
+              Expected Package ID: {expectedPackageCode(order)}. Scan or enter the package QR, verify item quantities and condition, or reject an incorrect package.
             </Text>
+            <TextInput
+              style={styles.input}
+              placeholder={`Package ID (${expectedPackageCode(order)})`}
+              placeholderTextColor={colors.textMuted}
+              autoCapitalize="characters"
+              editable={!pickupRejected}
+              value={packageId}
+              onChangeText={(value) => {
+                setPackageId(value);
+                setPickupVerified(false);
+              }}
+            />
+            {items.length > 0 ? (
+              <View style={{ marginBottom: 10 }}>
+                <Text style={[styles.meta, { fontWeight: '700', marginBottom: 6 }]}>
+                  Item quantity check ({qtyValidation.ok ? 'Quantity verified' : 'Mismatch detected'})
+                </Text>
+                {items.map((item) => {
+                  const key = item.sku || item.productId || item.name;
+                  const actual = itemCounts[key] ?? 0;
+                  return (
+                    <View key={key} style={styles.qtyRow}>
+                      <View style={{ flex: 1 }}>
+                        <Text style={styles.itemName}>{item.name}</Text>
+                        <Text style={styles.meta}>Expected: {item.quantity}</Text>
+                      </View>
+                      <View style={styles.qtyControls}>
+                        <Pressable
+                          style={styles.qtyBtn}
+                          disabled={pickupRejected}
+                          onPress={() =>
+                            setItemCounts((prev) => ({
+                              ...prev,
+                              [key]: Math.max(0, (prev[key] ?? item.quantity) - 1),
+                            }))
+                          }
+                        >
+                          <Text style={styles.qtyBtnText}>−</Text>
+                        </Pressable>
+                        <Text style={styles.qtyValue}>{actual}</Text>
+                        <Pressable
+                          style={styles.qtyBtn}
+                          disabled={pickupRejected}
+                          onPress={() =>
+                            setItemCounts((prev) => ({
+                              ...prev,
+                              [key]: (prev[key] ?? item.quantity) + 1,
+                            }))
+                          }
+                        >
+                          <Text style={styles.qtyBtnText}>+</Text>
+                        </Pressable>
+                      </View>
+                    </View>
+                  );
+                })}
+                {!qtyValidation.ok ? (
+                  <Text style={[styles.meta, { color: colors.danger, marginTop: 4 }]}>
+                    {qtyValidation.reason}
+                  </Text>
+                ) : null}
+              </View>
+            ) : null}
+            <Text style={[styles.meta, { fontWeight: '700', marginBottom: 6 }]}>
+              Package condition
+            </Text>
+            <View style={styles.exceptionRow}>
+              {(['intact', 'damaged'] as const).map((cond) => (
+                <Pressable
+                  key={cond}
+                  disabled={pickupRejected}
+                  style={[
+                    styles.exceptionChip,
+                    packageCondition === cond && {
+                      borderColor: cond === 'damaged' ? colors.danger : colors.primary,
+                      backgroundColor: cond === 'damaged' ? colors.warningSoft : colors.primarySoft,
+                    },
+                  ]}
+                  onPress={() => setPackageCondition(cond)}
+                >
+                  <Text
+                    style={[
+                      styles.exceptionChipText,
+                      packageCondition === cond && {
+                        color: cond === 'damaged' ? colors.danger : colors.primary,
+                      },
+                    ]}
+                  >
+                    {cond === 'intact' ? 'Intact' : 'Damaged'}
+                  </Text>
+                </Pressable>
+              ))}
+            </View>
+            {packageCondition === 'damaged' ? (
+              <View style={{ marginBottom: 10 }}>
+                <PrimaryButton
+                  label={
+                    proofBusy
+                      ? t('common.loading')
+                      : `Capture damaged package photo (${pickupDamageCount})`
+                  }
+                  disabled={acting || proofBusy || pickupRejected}
+                  style={{ backgroundColor: colors.warning }}
+                  onPress={() => {
+                    void (async () => {
+                      const result = await launchCamera({
+                        mediaType: 'photo',
+                        cameraType: 'back',
+                        quality: 0.8,
+                        includeBase64: false,
+                        saveToPhotos: false,
+                      });
+                      if (result.didCancel) return;
+                      if (result.errorCode) {
+                        setError(result.errorMessage || 'Could not open camera');
+                        return;
+                      }
+                      const asset = result.assets?.[0];
+                      if (asset) {
+                        try {
+                          await uploadProofAsset(asset, 'pickup_damage');
+                        } catch {
+                          /* error handled in uploadProofAsset */
+                        }
+                      }
+                    })();
+                  }}
+                />
+              </View>
+            ) : null}
             <PrimaryButton
               label="Scan with camera"
-              disabled={acting || pickupScanBusy}
+              disabled={acting || pickupScanBusy || pickupRejected}
               onPress={() => setShowPickupScanner(true)}
               style={{ marginBottom: 10 }}
             />
@@ -747,6 +1153,7 @@ export function OrderDetailScreen({ route, navigation }: Props) {
               placeholder={`Order ${order.number} or item barcode/SKU`}
               placeholderTextColor={colors.textMuted}
               autoCapitalize="characters"
+              editable={!pickupRejected}
               value={pickupCode}
               onChangeText={(value) => {
                 setPickupCode(value);
@@ -756,12 +1163,39 @@ export function OrderDetailScreen({ route, navigation }: Props) {
             />
             <PrimaryButton
               label="Verify for this order"
-              disabled={!pickupCode.trim() || acting || pickupScanBusy}
+              disabled={!pickupCode.trim() || acting || pickupScanBusy || pickupRejected}
               loading={pickupScanBusy && !showPickupScanner}
               onPress={() => {
                 void submitPickupVerify(pickupCode);
               }}
             />
+            {!pickupRejected ? (
+              <View style={{ marginTop: 10 }}>
+                <PrimaryButton
+                  label={pickupRejectOpen ? 'Cancel package rejection' : 'Reject incorrect package'}
+                  style={{ backgroundColor: colors.danger }}
+                  disabled={acting || pickupRejectBusy}
+                  onPress={() => setPickupRejectOpen((prev) => !prev)}
+                />
+                {pickupRejectOpen ? (
+                  <View style={{ marginTop: 8 }}>
+                    <TextInput
+                      style={styles.input}
+                      placeholder="Mandatory rejection reason (e.g. wrong package / damaged seal)"
+                      placeholderTextColor={colors.textMuted}
+                      value={pickupRejectReason}
+                      onChangeText={setPickupRejectReason}
+                    />
+                    <PrimaryButton
+                      label={pickupRejectBusy ? t('common.loading') : 'Confirm package rejection'}
+                      style={{ backgroundColor: colors.danger }}
+                      disabled={pickupRejectBusy || pickupRejectReason.trim().length < 3}
+                      onPress={() => void runRejectPickup()}
+                    />
+                  </View>
+                ) : null}
+              </View>
+            ) : null}
             {pickupVerifyMsg ? (
               <Text
                 style={[
@@ -828,245 +1262,33 @@ export function OrderDetailScreen({ route, navigation }: Props) {
           </>
         ) : null}
 
-        {order.status === 'preparing' ||
-        order.status === 'out_for_delivery' ||
-        order.status === 'delivered' ? (
-          <Card style={styles.block}>
-            <Text style={styles.blockTitle}>Delivery progress</Text>
-            <Text style={[styles.meta, styles.progressRow]}>
-              {order.status === 'preparing' ||
-              order.status === 'out_for_delivery' ||
-              order.status === 'delivered'
-                ? '✓ Accept Order'
-                : '○ Accept Order'}
-            </Text>
-            <Text style={[styles.meta, styles.progressRow]}>
-              {order.status === 'out_for_delivery' || order.status === 'delivered'
-                ? '✓ Pickup Order'
-                : '○ Pickup Order'}
-            </Text>
-            <Text style={[styles.meta, styles.progressRow]}>
-              {verification?.otpVerified
-                ? '✓ Delivery OTP verified'
-                : verification?.otpRequired
-                  ? '○ Verify Delivery OTP'
-                  : '○ Delivery OTP (optional)'}
-            </Text>
-            <Text style={[styles.meta, styles.progressRow]}>
-              {(verification?.proofCount ?? 0) > 0
-                ? `✓ Proof of delivery (${verification?.proofCount})`
-                : verification?.proofRequired
-                  ? '○ Upload Proof of Delivery'
-                  : '○ Proof of delivery (optional)'}
-            </Text>
-            <Text style={[styles.meta, styles.progressRow]}>
-              {isCod
-                ? order.cod?.collectedAmount != null
-                  ? `✓ COD collected (${formatMoney(order.cod.collectedAmount)})`
-                  : `○ Complete COD (${formatMoney(order.cod?.expectedAmount ?? order.total)})`
-                : order.status === 'delivered'
-                  ? '✓ Delivery complete'
-                  : '○ Complete Delivery'}
-            </Text>
-          </Card>
+        {order.status === 'preparing' || order.status === 'out_for_delivery' ||
+        order.status === 'delivered' || (order.deliveryProofs?.length ?? 0) > 0 ? (
+          <PodVerificationPanel
+            order={order} photo={pendingPhoto} busy={proofBusy} acting={acting}
+            error={podError} failure={podFailure} message={[proofMessage, otpHint].filter(Boolean).join('\n')} otpCode={otpCode} otpCooldown={otpCooldownSec}
+            preview={previewId && previewUri ? { id: previewId, uri: previewUri } : null}
+            previewBusy={previewBusyId} previewError={previewError}
+            onPhoto={runPickProof}
+            onDiscardPhoto={() => { setPendingPhoto(null); setPodError(''); setPodFailure(null); }}
+            onUploadPhoto={() => {
+              if (!pendingPhoto || proofInFlight.current) return;
+              void uploadProofAsset(pendingPhoto).then(() => setPendingPhoto(null)).catch(() => undefined);
+            }}
+            onSignature={() => { setPodError(''); setPodFailure(null); setSignatureUploadError(''); setSignaturePadOpen(true); }}
+            onPreview={openPodPreview}
+            onClosePreview={() => { setPreviewUri(null); setPreviewId(null); setPreviewError(''); }}
+            onOtpCode={value => { setOtpCode(value); if (podFailure === 'otp') { setPodError(''); setPodFailure(null); } }}
+            onSendOtp={() => void runRequestOtp(order.deliveryVerification?.emailStatus === 'sent')}
+            onArrived={() => void runArrivedOtp()}
+            onVerifyOtp={() => void runVerifyOtp()}
+            onRefreshLocation={async () => {
+              await pingRiderGpsNow(true);
+              const latest = await loadRiderOrder(number);
+              setOrder(withNextAction(latest));
+            }}
+          />
         ) : null}
-
-        {order.status === 'out_for_delivery' ? (
-          <Card style={styles.block}>
-            <Text style={styles.blockTitle}>{t('order.otpTitle')}</Text>
-            <Text style={[styles.meta, { marginBottom: 8 }]}>
-              {order.deliveryVerification?.otpVerified
-                ? t('order.otpVerified')
-                : order.deliveryVerification?.otpRequired
-                  ? t('order.otpRequired')
-                  : t('order.otpOptional')}
-            </Text>
-            {order.deliveryVerification?.emailStatus ? (
-              <Text style={[styles.meta, { marginBottom: 8 }]}>
-                Email status: {order.deliveryVerification.emailStatus}
-                {order.deliveryVerification.emailError
-                  ? ` — ${order.deliveryVerification.emailError}`
-                  : ''}
-              </Text>
-            ) : null}
-            {otpHint ? <Text style={[styles.meta, { marginBottom: 8 }]}>{otpHint}</Text> : null}
-            {!order.deliveryVerification?.otpVerified ? (
-              <>
-                <PrimaryButton
-                  label={acting ? t('order.working') : t('order.arrived')}
-                  disabled={acting || proofBusy}
-                  onPress={() => void runArrivedOtp()}
-                />
-                <PrimaryButton
-                  label={
-                    acting
-                      ? t('order.working')
-                      : otpCooldownSec > 0
-                        ? `${t('order.resendOtp')} (${otpCooldownSec}s)`
-                        : order.deliveryVerification?.emailStatus === 'sent'
-                          ? t('order.resendOtp')
-                          : t('order.sendOtp')
-                  }
-                  disabled={acting || proofBusy || otpCooldownSec > 0}
-                  onPress={() =>
-                    void runRequestOtp(order.deliveryVerification?.emailStatus === 'sent')
-                  }
-                />
-                <TextInput
-                  style={styles.input}
-                  placeholder={t('order.enterOtp')}
-                  placeholderTextColor={colors.textMuted}
-                  keyboardType="number-pad"
-                  value={otpCode}
-                  onChangeText={(value) => setOtpCode(value.replace(/\D/g, '').slice(0, 6))}
-                  maxLength={6}
-                />
-                <PrimaryButton
-                  label={acting ? t('order.working') : t('order.verifyOtp')}
-                  disabled={acting || proofBusy || otpCode.trim().length !== 6}
-                  onPress={() => void runVerifyOtp()}
-                />
-              </>
-            ) : null}
-          </Card>
-        ) : null}
-
-        {order.status === 'out_for_delivery' ||
-        order.status === 'preparing' ||
-        (order.deliveryProofs && order.deliveryProofs.length > 0) ? (
-          <Card style={styles.block}>
-            <Text style={styles.blockTitle}>{t('order.proofTitle')}</Text>
-            <Text style={[styles.meta, { marginBottom: 8 }]}>
-              {(order.deliveryProofs?.length ?? order.deliveryVerification?.proofCount ?? 0) > 0
-                ? `${order.deliveryProofs?.length ?? order.deliveryVerification?.proofCount} photo(s) uploaded for this order.`
-                : order.deliveryVerification?.proofRequired
-                  ? t('order.proofRequired')
-                  : t('order.proofOptional')}
-            </Text>
-            {proofMessage ? (
-              <Text style={[styles.meta, { marginBottom: 8, color: colors.primary }]}>
-                {proofMessage}
-              </Text>
-            ) : null}
-            {(order.deliveryProofs?.length ?? 0) === 0 ? (
-              <Text style={[styles.meta, { marginBottom: 8 }]}>{t('order.proofNone')}</Text>
-            ) : (
-              order.deliveryProofs!.map((proof) => (
-                <View key={proof.id} style={styles.proofRow}>
-                  <View style={{ flex: 1 }}>
-                    <Text style={styles.meta}>
-                      Uploaded {formatProofWhen(proof.createdAt)}
-                    </Text>
-                    <Text style={styles.meta}>
-                      {proof.mimeType || 'image'}
-                      {proof.byteSize ? ` · ${Math.max(1, Math.round(proof.byteSize / 1024))} KB` : ''}
-                    </Text>
-                  </View>
-                  <PrimaryButton
-                    label={previewBusyId === proof.id ? t('common.loading') : t('order.preview')}
-                    disabled={acting || proofBusy || previewBusyId === proof.id}
-                    onPress={() => {
-                      setPreviewBusyId(proof.id);
-                      setPreviewError('');
-                      void downloadDeliveryProof(order.number, proof.id)
-                        .then((uri) => {
-                          setPreviewUri(uri);
-                          setPreviewLabel(`Uploaded ${formatProofWhen(proof.createdAt)}`);
-                        })
-                        .catch((err) => {
-                          // Preview/download failure must not look like an upload failure.
-                          setPreviewError(
-                            err instanceof Error ? err.message : 'Could not open proof preview',
-                          );
-                        })
-                        .finally(() => setPreviewBusyId(null));
-                    }}
-                  />
-                </View>
-              ))
-            )}
-            {previewError ? (
-              <View style={{ marginBottom: 8 }}>
-                <Text style={[styles.meta, { color: colors.danger }]}>
-                  Preview error: {previewError}
-                </Text>
-                <PrimaryButton
-                  label={t('order.retryPreview')}
-                  disabled={!order.deliveryProofs?.length || Boolean(previewBusyId)}
-                  onPress={() => {
-                    const first = order.deliveryProofs?.[0];
-                    if (!first) return;
-                    setPreviewBusyId(first.id);
-                    setPreviewError('');
-                    void downloadDeliveryProof(order.number, first.id)
-                      .then((uri) => {
-                        setPreviewUri(uri);
-                        setPreviewLabel(`Uploaded ${formatProofWhen(first.createdAt)}`);
-                      })
-                      .catch((err) => {
-                        setPreviewError(
-                          err instanceof Error ? err.message : 'Could not open proof preview',
-                        );
-                      })
-                      .finally(() => setPreviewBusyId(null));
-                  }}
-                />
-              </View>
-            ) : null}
-            {previewUri ? (
-              <View style={{ marginBottom: 12 }}>
-                <Text style={[styles.meta, { marginBottom: 6 }]}>{previewLabel}</Text>
-                <Image source={{ uri: previewUri }} style={styles.proofPreview} resizeMode="contain" />
-                <PrimaryButton
-                  label={t('order.closePreview')}
-                  onPress={() => {
-                    setPreviewUri(null);
-                    setPreviewLabel('');
-                  }}
-                />
-              </View>
-            ) : null}
-            {order.status === 'out_for_delivery' || order.status === 'preparing' ? (
-              <>
-                <PrimaryButton
-                  label={proofBusy ? t('common.loading') : t('order.addPhoto')}
-                  disabled={acting || proofBusy}
-                  onPress={runPickProof}
-                />
-                <PrimaryButton
-                  label={proofBusy ? t('common.loading') : 'Capture customer signature'}
-                  disabled={acting || proofBusy}
-                  onPress={() => {
-                    void (async () => {
-                      const result = await launchImageLibrary({
-                        mediaType: 'photo',
-                        quality: 0.8,
-                        includeBase64: false,
-                        selectionLimit: 1,
-                      });
-                      if (result.didCancel) return;
-                      if (result.errorCode) {
-                        setError(result.errorMessage || 'Could not open gallery');
-                        return;
-                      }
-                      const asset = result.assets?.[0];
-                      if (asset) await uploadProofAsset(asset, 'signature');
-                    })();
-                  }}
-                />
-                <Text style={[styles.meta, { marginTop: 8 }]}>
-                  GPS at capture uses the shared rider location ping.
-                  {order.deliveryVerification?.gpsVerified
-                    ? ' ✓ Delivery GPS verified.'
-                    : order.deliveryVerification?.gpsRequired
-                      ? ' ○ Verified GPS still required to complete delivery.'
-                      : ''}
-                </Text>
-              </>
-            ) : null}
-          </Card>
-        ) : null}
-
         {order.status === 'out_for_delivery' || order.status === 'preparing' ? (
           <Card style={styles.block}>
             <Text style={styles.blockTitle}>{t('order.exceptionTitle')}</Text>
@@ -1101,6 +1323,27 @@ export function OrderDetailScreen({ route, navigation }: Props) {
               value={exceptionNote}
               onChangeText={setExceptionNote}
             />
+            <View style={{ flexDirection: 'row', gap: 8, marginBottom: 8 }}>
+              <PrimaryButton
+                label={exceptionPhoto ? 'Retake issue photo' : 'Attach issue photo (optional)'}
+                style={{ flex: 1, backgroundColor: colors.primarySoft }}
+                disabled={acting}
+                onPress={() => void attachExceptionPhoto()}
+              />
+              {exceptionPhoto ? (
+                <PrimaryButton
+                  label="Clear"
+                  style={{ backgroundColor: colors.danger }}
+                  disabled={acting}
+                  onPress={() => setExceptionPhoto(null)}
+                />
+              ) : null}
+            </View>
+            {exceptionPhoto ? (
+              <Text style={[styles.meta, { marginBottom: 8, color: colors.badgeDelivered }]}>
+                Photo attached ({exceptionPhoto.fileName || 'exception-evidence.jpg'}) · GPS will be included
+              </Text>
+            ) : null}
             <PrimaryButton
               label={acting ? t('order.working') : t('order.exceptionSubmit')}
               style={{ backgroundColor: colors.warning }}
@@ -1171,6 +1414,49 @@ export function OrderDetailScreen({ route, navigation }: Props) {
             />
           </Card>
         ) : null}
+
+        {order.status === 'delivery_failed' || order.status === 'returned_to_pharmacy' ? (
+          <Card style={styles.block}>
+            <Text style={styles.blockTitle}>Return to Pharmacy</Text>
+            {order.deliveryVerification?.deliveryFailReason ? (
+              <Text style={[styles.meta, { marginBottom: 6 }]}>
+                Failure reason: {order.deliveryVerification.deliveryFailReason}
+              </Text>
+            ) : null}
+            {order.status === 'returned_to_pharmacy' || order.deliveryVerification?.deliveryReturnedAt ? (
+              <Text style={[styles.meta, { color: colors.badgeDelivered }]}>
+                Confirmed returned to pharmacy
+                {order.deliveryVerification?.deliveryReturnCondition
+                  ? ` (${order.deliveryVerification.deliveryReturnCondition})`
+                  : ''}
+                .
+              </Text>
+            ) : order.deliveryVerification?.deliveryReturnInitiatedAt ? (
+              <Text style={[styles.meta, { color: colors.warning }]}>
+                Return initiated — hand over the package to pharmacy staff for receipt confirmation.
+              </Text>
+            ) : (
+              <>
+                <Text style={[styles.meta, { marginBottom: 8 }]}>
+                  Return the undelivered package to the assigned pharmacy and notify staff.
+                </Text>
+                <TextInput
+                  style={styles.input}
+                  placeholder="Optional return note (package condition, handover note)"
+                  placeholderTextColor={colors.textMuted}
+                  value={returnNote}
+                  onChangeText={setReturnNote}
+                />
+                <PrimaryButton
+                  label={returnBusy ? t('order.working') : 'Initiate return to pharmacy'}
+                  style={{ backgroundColor: colors.primary }}
+                  disabled={returnBusy}
+                  onPress={() => void runInitiateReturn()}
+                />
+              </>
+            )}
+          </Card>
+        ) : null}
       </ScrollView>
 
       <View style={[styles.footer, { paddingBottom: Math.max(insets.bottom, 16) }]}>
@@ -1190,7 +1476,7 @@ export function OrderDetailScreen({ route, navigation }: Props) {
               }
               loading={acting}
               disabled={acting || proofBusy || deliverBlocked || pickupBlocked}
-              style={{ flex: 1 }}
+              style={{ flex: 1, marginBottom: 0 }}
               onPress={() => void runAction(next)}
             />
             {order.customerPhone ? (
@@ -1206,6 +1492,26 @@ export function OrderDetailScreen({ route, navigation }: Props) {
           <Text style={styles.meta}>{t('order.noActions')}</Text>
         )}
       </View>
+      <SignaturePad
+        visible={signaturePadOpen}
+        busy={proofBusy}
+        uploadError={signatureUploadError}
+        onCancel={() => {
+          if (!proofBusy) {
+            setSignatureUploadError('');
+            setSignaturePadOpen(false);
+          }
+        }}
+        onConfirm={async (asset) => {
+          setSignatureUploadError('');
+          try {
+            await uploadProofAsset(asset, 'signature');
+            setSignaturePadOpen(false);
+          } catch {
+            // Error surfaced on pad + signatureUploadError; preview signature kept for retry.
+          }
+        }}
+      />
     </View>
   );
 }
@@ -1344,15 +1650,23 @@ function createStyles(colors: AppColors) {
     alignItems: 'center',
     justifyContent: 'center',
   },
+  actionStack: {
+    gap: 10,
+    marginTop: 4,
+  },
+  actionHint: {
+    marginTop: 4,
+    marginBottom: 2,
+  },
   exceptionRow: {
     flexDirection: 'row',
     flexWrap: 'wrap',
-    gap: 8,
-    marginBottom: 10,
+    gap: 10,
+    marginBottom: 12,
   },
   exceptionChip: {
-    paddingHorizontal: 10,
-    paddingVertical: 8,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
     borderRadius: radii.md,
     backgroundColor: colors.surface,
     borderWidth: 1,
@@ -1366,9 +1680,35 @@ function createStyles(colors: AppColors) {
     fontSize: 12,
     color: colors.textSecondary,
     fontWeight: '600',
+    lineHeight: 16,
   },
   exceptionChipTextActive: {
     color: colors.warning,
   },
+  qtyRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingVertical: 6,
+    borderBottomWidth: 1,
+    borderBottomColor: colors.border,
+  },
+  qtyControls: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  qtyBtn: {
+    width: 30,
+    height: 30,
+    borderRadius: 15,
+    borderWidth: 1,
+    borderColor: colors.border,
+    backgroundColor: colors.surface,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  qtyBtnText: { fontSize: 16, fontWeight: '700', color: colors.text },
+  qtyValue: { minWidth: 22, textAlign: 'center', fontWeight: '800', color: colors.text },
 });
 }

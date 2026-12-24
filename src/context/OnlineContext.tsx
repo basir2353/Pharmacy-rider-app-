@@ -15,7 +15,7 @@ type OnlineState = {
   busy: boolean;
   setOnline: (value: boolean) => void;
   setOnBreak: (value: boolean) => void;
-  setMode: (mode: AvailabilityMode) => void;
+  setMode: (mode: AvailabilityMode) => Promise<void>;
 };
 
 const OnlineContext = createContext<OnlineState | null>(null);
@@ -45,55 +45,50 @@ export function OnlineProvider({ children }: { children: React.ReactNode }) {
         if (patch.onBreak !== undefined) setOnBreakState(patch.onBreak);
         return;
       }
+      const prevOnline = online;
+      const prevBreak = onBreak;
       setBusy(true);
       try {
         const confirmed = await setRiderAvailability(patch);
         setOnlineState(confirmed.online);
         setOnBreakState(confirmed.onBreak);
-      } catch {
-        /* optimistic local state already applied; profile refresh reconciles */
+      } catch (err) {
+        // Revert optimistic UI; surface duty/shift rules (e.g. SHIFT_REQUIRED).
+        setOnlineState(prevOnline);
+        setOnBreakState(prevBreak);
+        throw err;
       } finally {
         setBusy(false);
       }
     },
-    [authed],
+    [authed, online, onBreak],
   );
 
   const setOnline = useCallback(
     (value: boolean) => {
-      setOnlineState(value);
-      if (!value) setOnBreakState(false);
-      void apply({ online: value });
+      void apply({ online: value }).catch(() => undefined);
     },
     [apply],
   );
 
   const setOnBreak = useCallback(
     (value: boolean) => {
-      setOnBreakState(value);
-      if (value) setOnlineState(true);
-      void apply({ onBreak: value });
+      void apply({ onBreak: value }).catch(() => undefined);
     },
     [apply],
   );
 
   const setMode = useCallback(
-    (mode: AvailabilityMode) => {
+    async (mode: AvailabilityMode) => {
       if (mode === 'offline') {
-        setOnlineState(false);
-        setOnBreakState(false);
-        void apply({ online: false });
+        await apply({ online: false });
         return;
       }
       if (mode === 'break') {
-        setOnlineState(true);
-        setOnBreakState(true);
-        void apply({ onBreak: true });
+        await apply({ onBreak: true });
         return;
       }
-      setOnlineState(true);
-      setOnBreakState(false);
-      void apply({ online: true, onBreak: false });
+      await apply({ online: true, onBreak: false });
     },
     [apply],
   );

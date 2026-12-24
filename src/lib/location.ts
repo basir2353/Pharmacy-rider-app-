@@ -40,13 +40,14 @@ export function classifyLocationError(error: unknown): LocationErrorKind {
   return 'unknown';
 }
 
-export function getCurrentPosition(): Promise<{ latitude: number; longitude: number }> {
+export function getCurrentPosition(): Promise<{ latitude: number; longitude: number; accuracy: number | null }> {
   return new Promise((resolve, reject) => {
     Geolocation.getCurrentPosition(
       (pos) => {
         resolve({
           latitude: pos.coords.latitude,
           longitude: pos.coords.longitude,
+          accuracy: Number.isFinite(pos.coords.accuracy) ? pos.coords.accuracy : null,
         });
       },
       (error) => {

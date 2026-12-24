@@ -39,7 +39,7 @@
       android:roundIcon="@mipmap/ic_launcher_round"
       android:allowBackup="false"
       android:theme="@style/AppTheme"
-      android:usesCleartextTraffic="true"
+      android:usesCleartextTraffic="false"
       android:supportsRtl="true">
 
       <!-- Must match Notifee channel + backend FCM android.notification.channelId -->

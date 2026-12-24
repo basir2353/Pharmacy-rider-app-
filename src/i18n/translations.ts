@@ -3,6 +3,43 @@ export type TranslationKey =
   | 'tabs.orders'
   | 'tabs.earnings'
   | 'tabs.profile'
+  | 'tabs.activity'
+  | 'tabs.more'
+  | 'hub.activitySub'
+  | 'hub.moreSub'
+  | 'hub.history'
+  | 'hub.daily'
+  | 'hub.performance'
+  | 'hub.performanceSub'
+  | 'hub.notifications'
+  | 'hub.shift'
+  | 'hub.shiftSub'
+  | 'hub.route'
+  | 'hub.routeSub'
+  | 'hub.codSub'
+  | 'hub.profileSub'
+  | 'hub.supportSub'
+  | 'orders.assigned'
+  | 'orders.pickup'
+  | 'orders.delivery'
+  | 'orders.issues'
+  | 'orders.requests'
+  | 'orders.pharmacy'
+  | 'orders.relatedLoaded'
+  | 'orders.items'
+  | 'orders.cashDue'
+  | 'home.nextAction'
+  | 'home.reviewOrder'
+  | 'home.reviewRequests'
+  | 'home.openOrder'
+  | 'home.viewRequests'
+  | 'chat.title'
+  | 'chat.order'
+  | 'chat.empty'
+  | 'chat.write'
+  | 'chat.send'
+  | 'chat.retry'
+  | 'chat.back'
   | 'home.hello'
   | 'home.quickActions'
   | 'home.active'
@@ -62,6 +99,8 @@ export type TranslationKey =
   | 'history.empty'
   | 'history.all'
   | 'history.delivered'
+  | 'history.failed'
+  | 'history.returned'
   | 'history.cancelled'
   | 'history.rejected'
   | 'history.active'
@@ -180,7 +219,9 @@ export type TranslationKey =
   | 'order.ex.incorrect_address'
   | 'order.ex.customer_not_answering'
   | 'order.ex.customer_refused'
+  | 'order.ex.damaged_package'
   | 'order.ex.order_damaged'
+  | 'order.ex.pharmacy_delay'
   | 'order.ex.cannot_reach_destination'
   | 'order.ex.other'
   | 'signin.brand'
@@ -245,6 +286,43 @@ export type TranslationKey =
   | 'common.back';
 
 const en: Record<TranslationKey, string> = {
+  'tabs.activity': 'Activity',
+  'tabs.more': 'More',
+  'hub.activitySub': 'Review your delivery work and updates.',
+  'hub.moreSub': 'Manage your shift, routes and account.',
+  'hub.history': 'Review past deliveries',
+  'hub.daily': 'Review your daily activity',
+  'hub.performance': 'Performance',
+  'hub.performanceSub': 'Review delivery metrics',
+  'hub.notifications': 'Read recent updates',
+  'hub.shift': 'Duty shift',
+  'hub.shiftSub': 'Manage working time and breaks',
+  'hub.route': 'Smart route',
+  'hub.routeSub': 'Review pickup and delivery stops',
+  'hub.codSub': 'Review cash and settlements',
+  'hub.profileSub': 'Personal details and preferences',
+  'hub.supportSub': 'Get help with your work',
+  'orders.assigned': 'Assigned',
+  'orders.pickup': 'Pickup pending',
+  'orders.delivery': 'Delivery',
+  'orders.issues': 'Failed / returned',
+  'orders.requests': 'New requests and offers',
+  'orders.pharmacy': 'Pharmacy',
+  'orders.relatedLoaded': 'Related orders shown',
+  'orders.items': 'Items',
+  'orders.cashDue': 'Cash to collect',
+  'home.nextAction': 'NEXT ACTION',
+  'home.reviewOrder': 'Review order',
+  'home.reviewRequests': 'Review delivery requests',
+  'home.openOrder': 'Open order',
+  'home.viewRequests': 'View requests',
+  'chat.title': 'Order chat',
+  'chat.order': 'Order',
+  'chat.empty': 'No messages yet.',
+  'chat.write': 'Write a message',
+  'chat.send': 'Send message',
+  'chat.retry': 'Retry',
+  'chat.back': 'Go back',
   'tabs.home': 'Home',
   'tabs.orders': 'Orders',
   'tabs.earnings': 'Earnings',
@@ -257,7 +335,7 @@ const en: Record<TranslationKey, string> = {
   'home.support': 'Support',
   'home.goOfflineTitle': 'Go offline?',
   'home.goOfflineBody':
-    'New assignments may not be offered while you are offline. Live GPS still follows active deliveries only.',
+    'Going offline also ends your active duty shift. New assignments may not be offered while you are offline. Live GPS still follows active deliveries only.',
   'home.goOfflineConfirm': 'Go offline',
   'home.stayOnline': 'Stay online',
   'home.pendingToday': 'Pending today',
@@ -310,6 +388,8 @@ const en: Record<TranslationKey, string> = {
   'history.empty': 'No history for this filter.',
   'history.all': 'All',
   'history.delivered': 'Delivered',
+  'history.failed': 'Failed',
+  'history.returned': 'Returned',
   'history.cancelled': 'Cancelled',
   'history.rejected': 'Rejected',
   'history.active': 'Active',
@@ -435,7 +515,9 @@ const en: Record<TranslationKey, string> = {
   'order.ex.incorrect_address': 'Incorrect / incomplete address',
   'order.ex.customer_not_answering': 'Customer not answering',
   'order.ex.customer_refused': 'Customer refused delivery',
+  'order.ex.damaged_package': 'Damaged package',
   'order.ex.order_damaged': 'Order damaged',
+  'order.ex.pharmacy_delay': 'Pharmacy delay',
   'order.ex.cannot_reach_destination': 'Cannot reach destination',
   'order.ex.other': 'Other issue',
   'signin.brand': 'Hera Pharmacy',
@@ -472,7 +554,7 @@ const en: Record<TranslationKey, string> = {
   'availability.break': 'On break',
   'availability.onBreakTitle': 'Start break?',
   'availability.onBreakBody':
-    'You stay signed in, but GPS pauses and auto-assignments skip you until you resume.',
+    'You stay signed in, but auto-assignments skip you until you resume. Live GPS still follows active deliveries only.',
   'nav.maps': 'Google Maps',
   'nav.waze': 'Waze',
   'nav.eta': 'Est. travel',
@@ -503,6 +585,43 @@ const en: Record<TranslationKey, string> = {
 };
 
 const ur: Record<TranslationKey, string> = {
+  'tabs.activity': 'سرگرمی',
+  'tabs.more': 'مزید',
+  'hub.activitySub': 'ڈیلیوری کی سرگرمیاں اور تازہ اطلاعات دیکھیں۔',
+  'hub.moreSub': 'شفٹ، راستوں اور اکاؤنٹ کا انتظام کریں۔',
+  'hub.history': 'پچھلی ڈیلیوریاں دیکھیں',
+  'hub.daily': 'روزانہ کی سرگرمی دیکھیں',
+  'hub.performance': 'کارکردگی',
+  'hub.performanceSub': 'ڈیلیوری کے اعداد و شمار دیکھیں',
+  'hub.notifications': 'تازہ اطلاعات پڑھیں',
+  'hub.shift': 'ڈیوٹی شفٹ',
+  'hub.shiftSub': 'کام کے اوقات اور وقفوں کا انتظام کریں',
+  'hub.route': 'سمارٹ راستہ',
+  'hub.routeSub': 'پک اپ اور ڈیلیوری کے مقامات دیکھیں',
+  'hub.codSub': 'نقد رقم اور تصفیے دیکھیں',
+  'hub.profileSub': 'ذاتی معلومات اور ترجیحات',
+  'hub.supportSub': 'اپنے کام میں مدد حاصل کریں',
+  'orders.assigned': 'تفویض شدہ',
+  'orders.pickup': 'پک اپ باقی',
+  'orders.delivery': 'ڈیلیوری',
+  'orders.issues': 'ناکام / واپس',
+  'orders.requests': 'نئی درخواستیں',
+  'orders.pharmacy': 'فارمیسی',
+  'orders.relatedLoaded': 'متعلقہ آرڈرز',
+  'orders.items': 'اشیاء',
+  'orders.cashDue': 'وصول کی جانے والی نقد رقم',
+  'home.nextAction': 'اگلا کام',
+  'home.reviewOrder': 'آرڈر دیکھیں',
+  'home.reviewRequests': 'ڈیلیوری کی درخواستیں دیکھیں',
+  'home.openOrder': 'آرڈر کھولیں',
+  'home.viewRequests': 'درخواستیں دیکھیں',
+  'chat.title': 'آرڈر چیٹ',
+  'chat.order': 'آرڈر',
+  'chat.empty': 'ابھی کوئی پیغام نہیں۔',
+  'chat.write': 'پیغام لکھیں',
+  'chat.send': 'پیغام بھیجیں',
+  'chat.retry': 'دوبارہ کوشش کریں',
+  'chat.back': 'واپس جائیں',
   'tabs.home': 'ہوم',
   'tabs.orders': 'آرڈرز',
   'tabs.earnings': 'کمائی',
@@ -515,7 +634,7 @@ const ur: Record<TranslationKey, string> = {
   'home.support': 'مدد',
   'home.goOfflineTitle': 'آف لائن جائیں؟',
   'home.goOfflineBody':
-    'GPS رک جائے گا اور نئے آرڈرز نہیں ملیں گے جب تک آپ آف لائن ہیں۔',
+    'آف لائن جانے سے آپ کی موجودہ ڈیوٹی شفٹ ختم ہو جائے گی اور آپ کو نئے آرڈرز نہیں ملیں گے۔',
   'home.goOfflineConfirm': 'آف لائن جائیں',
   'home.stayOnline': 'آن لائن رہیں',
   'home.pendingToday': 'آج باقی',
@@ -568,6 +687,8 @@ const ur: Record<TranslationKey, string> = {
   'history.empty': 'اس فلٹر کے لیے ہسٹری نہیں۔',
   'history.all': 'سب',
   'history.delivered': 'ڈیلیورڈ',
+  'history.failed': 'ناکام',
+  'history.returned': 'واپس',
   'history.cancelled': 'منسوخ',
   'history.rejected': 'مسترد',
   'history.active': 'فعال',
@@ -693,7 +814,9 @@ const ur: Record<TranslationKey, string> = {
   'order.ex.incorrect_address': 'غلط / نامکمل ایڈریس',
   'order.ex.customer_not_answering': 'کسٹمر جواب نہیں دے رہا',
   'order.ex.customer_refused': 'کسٹمر نے ڈیلیوری سے انکار',
+  'order.ex.damaged_package': 'پیکج خراب',
   'order.ex.order_damaged': 'آرڈر خراب',
+  'order.ex.pharmacy_delay': 'فارمیسی تاخیر',
   'order.ex.cannot_reach_destination': 'منزل تک پہنچ نہیں سکتے',
   'order.ex.other': 'دیگر مسئلہ',
   'signin.brand': 'ہیرا فارمیسی',
@@ -730,7 +853,7 @@ const ur: Record<TranslationKey, string> = {
   'availability.break': 'بریک پر',
   'availability.onBreakTitle': 'بریک شروع کریں؟',
   'availability.onBreakBody':
-    'آپ سائن ان رہیں گے، مگر GPS رکے گا اور آٹو اسائنمنٹ نہیں ملے گی۔',
+    'آپ سائن ان رہیں گے، مگر آٹو اسائنمنٹ نہیں ملے گی جب تک آپ بریک ختم نہیں کرتے۔',
   'nav.maps': 'گوگل میپس',
   'nav.waze': 'ویز',
   'nav.eta': 'اندازاً سفر',

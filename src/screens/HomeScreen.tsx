@@ -14,10 +14,10 @@ import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Icon, type FaName } from '../components/Icon';
-import { Avatar, Card, ConfirmDialog, OnlineToggle } from '../components/ui';
+import { Avatar, Card } from '../components/ui';
 import { useAuth } from '../context/AuthContext';
 import { useI18n } from '../context/I18nContext';
-import { useOnline, type AvailabilityMode } from '../context/OnlineContext';
+import { useOnline } from '../context/OnlineContext';
 import { useTheme } from '../context/ThemeContext';
 import { loadRiderDashboard, loadSystemCurrency, resolveMediaUrl } from '../lib/api';
 import { setAppCurrency, useCurrencyConfig } from '../lib/currency';
@@ -42,14 +42,11 @@ export function HomeScreen() {
   const { rider } = useAuth();
   const { t } = useI18n();
   const { colors } = useTheme();
-  const { online, mode, setMode, setOnline } = useOnline();
+  const { online, mode } = useOnline();
   useCurrencyConfig(); // re-render money labels when admin changes currency
   const [dash, setDash] = useState<RiderDashboard | null>(null);
   const [error, setError] = useState('');
   const [refreshing, setRefreshing] = useState(false);
-  const [offlineOpen, setOfflineOpen] = useState(false);
-  const [breakOpen, setBreakOpen] = useState(false);
-  const [pendingMode, setPendingMode] = useState<AvailabilityMode | null>(null);
   const [gps, setGps] = useState<GpsSnapshot>(getGpsSnapshot());
 
   useEffect(() => subscribeGps(setGps), []);
@@ -85,20 +82,6 @@ export function HomeScreen() {
   const photo = resolveMediaUrl(rider?.profilePhoto);
   const unread = dash?.unreadNotifications || 0;
 
-  const requestMode = (next: AvailabilityMode) => {
-    if (next === 'offline' && mode !== 'offline') {
-      setPendingMode('offline');
-      setOfflineOpen(true);
-      return;
-    }
-    if (next === 'break' && mode !== 'break') {
-      setPendingMode('break');
-      setBreakOpen(true);
-      return;
-    }
-    setMode(next);
-  };
-
   return (
     <ScrollView
       style={{ flex: 1, backgroundColor: colors.background }}
@@ -113,7 +96,7 @@ export function HomeScreen() {
               {t('home.hello')}, {rider?.name?.split(' ')[0] || 'Rider'}
             </Text>
             <Text style={[styles.riderId, { color: colors.textMuted }]}>
-              {rider?.storeName || 'Hera Pharmacy'} ·{' '}
+              {rider?.storeName || 'Hera Pharmacy'} Â·{' '}
               {mode === 'break'
                 ? t('availability.break')
                 : online
@@ -136,47 +119,39 @@ export function HomeScreen() {
       </View>
 
       <View style={[styles.body, { paddingHorizontal: spacing.xl }]}>
-        <OnlineToggle
-          online={online}
-          onChange={setOnline}
-          mode={mode}
-          onModePress={requestMode}
-          labels={{
-            online: t('availability.online'),
-            offline: t('availability.offline'),
-            break: t('availability.break'),
-          }}
-        />
-        {error ? <Text style={{ color: colors.danger, fontWeight: '600' }}>{error}</Text> : null}
+        <Card style={{ marginBottom: 2, backgroundColor: colors.primarySoft }}>
+          <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
+            <View style={{ flex: 1 }}>
+              <Text style={{ color: colors.text, fontSize: 17, fontWeight: '800' }}>
+                {mode === 'break' ? t('availability.break') : online ? t('availability.online') : t('availability.offline')}
+              </Text>
+              <Text style={{ color: colors.textSecondary, marginTop: 4, fontSize: 12 }}>
+                {gps.status === 'active' ? t('gps.active') : gps.status === 'permission_denied' ? t('gps.permission') : gps.status === 'gps_disabled' ? t('gps.disabled') : gps.status === 'network_error' ? t('gps.network') : gps.message}
+                {gps.lastSentAt ? ` · ${new Date(gps.lastSentAt).toLocaleTimeString()}` : ''}
+              </Text>
+            </View>
+            <Pressable accessibilityRole="button" onPress={() => navigation.navigate('Shift')}
+              style={{ paddingHorizontal: 14, paddingVertical: 10, borderRadius: radii.pill, backgroundColor: colors.surface }}>
+              <Text style={{ color: colors.primary, fontWeight: '800', fontSize: 12 }}>{t('hub.shift')}</Text>
+            </Pressable>
+          </View>
+        </Card>`r`n        {error ? <Text style={{ color: colors.danger, fontWeight: '600' }}>{error}</Text> : null}
 
-        {gps.status === 'permission_denied' ||
-        gps.status === 'gps_disabled' ||
-        gps.status === 'network_error' ||
-        gps.status === 'active' ? (
-          <Card
-            style={{
-              marginBottom: 12,
-              backgroundColor:
-                gps.status === 'active' ? colors.primarySoft : colors.warningSoft,
-            }}
-          >
-            <Text style={{ fontWeight: '800', color: colors.text, fontSize: 13 }}>
-              {gps.status === 'active'
-                ? t('gps.active')
-                : gps.status === 'permission_denied'
-                  ? t('gps.permission')
-                  : gps.status === 'gps_disabled'
-                    ? t('gps.disabled')
-                    : t('gps.network')}
+        <Card style={{ marginBottom: 12, backgroundColor: colors.primarySoft }}>
+          <Text style={{ color: colors.textSecondary, fontSize: 12, fontWeight: '700' }}>{t('home.nextAction')}</Text>
+          <Text style={{ color: colors.text, fontSize: 18, fontWeight: '800', marginVertical: 6 }}>
+            {dash?.activeOrders?.[0] ? `${t('home.reviewOrder')} ${dash.activeOrders[0].number}` : t('home.reviewRequests')}
+          </Text>
+          <Pressable accessibilityRole="button" onPress={() => {
+            const order = dash?.activeOrders?.[0];
+            if (order) navigation.navigate('OrderDetail', { number: order.number });
+            else navigation.navigate('Notifications');
+          }}>
+            <Text style={{ color: colors.primary, fontWeight: '700' }}>
+              {dash?.activeOrders?.[0] ? t('home.openOrder') : t('home.viewRequests')} â†’
             </Text>
-            <Text style={{ marginTop: 4, color: colors.textSecondary, fontSize: 12 }}>
-              {gps.message}
-              {gps.lastSentAt
-                ? ` · ${new Date(gps.lastSentAt).toLocaleTimeString()}`
-                : ''}
-            </Text>
-          </Card>
-        ) : null}
+          </Pressable>
+        </Card>
 
         <Card style={[styles.heroCard, { backgroundColor: colors.primary }]}>
           <Text style={styles.heroLabel}>{t('home.todayFees')}</Text>
@@ -185,84 +160,37 @@ export function HomeScreen() {
           </Text>
           <Text style={styles.heroNote}>
             {t('home.feesNote')}
-            {dash && !dash.payoutRulesConfigured ? ` · ${t('earnings.notConfigured')}` : ''}
+            {dash && !dash.payoutRulesConfigured ? ` Â· ${t('earnings.notConfigured')}` : ''}
           </Text>
         </Card>
 
         <View style={styles.statsGrid}>
           <Stat colors={colors} label={t('home.pendingToday')} value={String(dash?.today.pendingCount ?? 0)} />
-          <Stat
-            colors={colors}
-            label={t('home.deliveredToday')}
-            value={String(dash?.today.deliveredCount ?? 0)}
-          />
-          <Stat
-            colors={colors}
-            label={t('home.monthDelivered')}
-            value={String(dash?.month.deliveredCount ?? 0)}
-          />
-          <Stat
-            colors={colors}
-            label={t('home.lifetime')}
-            value={String(dash?.lifetime.deliveredCount ?? 0)}
-          />
-          <Stat
-            colors={colors}
-            label={t('home.monthFees')}
-            value={formatMoney(dash?.month.associatedDeliveryFees ?? 0)}
-          />
-          <Stat
-            colors={colors}
-            label={t('home.codHeld')}
-            value={formatMoney(dash?.cod.heldAmount ?? 0)}
-            hint={t('earnings.cod')}
-          />
+          <Stat colors={colors} label={t('home.deliveredToday')} value={String(dash?.today.deliveredCount ?? 0)} />
+          <Stat colors={colors} label={t('home.monthDelivered')} value={String(dash?.month.deliveredCount ?? 0)} />
+          <Stat colors={colors} label={t('home.codHeld')} value={formatMoney(dash?.cod.heldAmount ?? 0)} hint={t('earnings.cod')} />
         </View>
 
         <Text style={[styles.section, { color: colors.textSecondary }]}>{t('home.quickActions')}</Text>
         <View style={styles.actions}>
           <Quick colors={colors} icon="cube" label={t('tabs.orders')} onPress={() => navigation.navigate('Orders')} />
-          <Quick
-            colors={colors}
-            icon="coins"
-            label={t('tabs.earnings')}
-            onPress={() => navigation.navigate('Earnings')}
-          />
-          <Quick colors={colors} icon="compass" label={t('map.title')} onPress={() => navigation.navigate('Map')} />
-          <Quick colors={colors} icon="clock" label="Shift" onPress={() => navigation.navigate('Shift')} />
-          <Quick
-            colors={colors}
-            icon="route"
-            label="Route"
-            onPress={() => navigation.navigate('RouteOptimize')}
-          />
-          <Quick
-            colors={colors}
-            icon="clock"
-            label={t('home.history')}
-            onPress={() => navigation.navigate('DeliveryHistory')}
-          />
-          <Quick
-            colors={colors}
-            icon="chart-bar"
-            label={t('home.dailySummary')}
-            onPress={() => navigation.navigate('DailySummary')}
-          />
-          <Quick
-            colors={colors}
-            icon="life-ring"
-            label={t('home.support')}
-            onPress={() => navigation.navigate('Support')}
-          />
+          <Quick colors={colors} icon="coins" label={t('tabs.earnings')} onPress={() => navigation.navigate('Earnings')} />
+          <Quick colors={colors} icon="route" label={t('hub.route')} onPress={() => navigation.navigate('RouteOptimize')} />
+          <Quick colors={colors} icon="wallet" label={t('profile.cod')} onPress={() => navigation.navigate('CodCash')} />
         </View>
 
-        <Text style={[styles.section, { color: colors.textSecondary }]}>{t('home.active')}</Text>
+        <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 8 }}>
+          <Text style={[styles.section, { color: colors.textSecondary, marginTop: 0 }]}>{t('home.active')}</Text>
+          <Pressable accessibilityRole="button" onPress={() => navigation.navigate('Orders')}>
+            <Text style={{ color: colors.primary, fontWeight: '800' }}>{t('orders.viewDetails')} →</Text>
+          </Pressable>
+        </View>
         {(dash?.activeOrders || []).length === 0 ? (
           <Card style={{ backgroundColor: colors.surface }}>
             <Text style={{ color: colors.textSecondary }}>{t('home.noActive')}</Text>
           </Card>
         ) : (
-          dash?.activeOrders.map((order) => (
+          dash?.activeOrders.slice(0, 2).map((order) => (
             <Pressable
               key={order.number}
               onPress={() => navigation.navigate('OrderDetail', { number: order.number })}
@@ -281,7 +209,7 @@ export function HomeScreen() {
                   style={{ color: colors.textSecondary, marginTop: 4, fontSize: 13 }}
                   numberOfLines={2}
                 >
-                  {order.addressLine || '—'}
+                  {order.addressLine || 'â€”'}
                 </Text>
               </Card>
             </Pressable>
@@ -308,7 +236,7 @@ export function HomeScreen() {
                 </View>
                 <Text style={{ color: colors.textSecondary, marginTop: 4, fontSize: 13 }}>
                   {order.customerName}
-                  {order.deliveredAt ? ` · ${new Date(order.deliveredAt).toLocaleString()}` : ''}
+                  {order.deliveredAt ? ` Â· ${new Date(order.deliveredAt).toLocaleString()}` : ''}
                 </Text>
               </Card>
             </Pressable>
@@ -316,38 +244,6 @@ export function HomeScreen() {
         )}
       </View>
 
-      <ConfirmDialog
-        visible={offlineOpen}
-        title={t('home.goOfflineTitle')}
-        message={t('home.goOfflineBody')}
-        confirmLabel={t('home.goOfflineConfirm')}
-        cancelLabel={t('home.stayOnline')}
-        onCancel={() => {
-          setOfflineOpen(false);
-          setPendingMode(null);
-        }}
-        onConfirm={() => {
-          setOfflineOpen(false);
-          setMode(pendingMode || 'offline');
-          setPendingMode(null);
-        }}
-      />
-      <ConfirmDialog
-        visible={breakOpen}
-        title={t('availability.onBreakTitle')}
-        message={t('availability.onBreakBody')}
-        confirmLabel={t('availability.break')}
-        cancelLabel={t('profile.cancel')}
-        onCancel={() => {
-          setBreakOpen(false);
-          setPendingMode(null);
-        }}
-        onConfirm={() => {
-          setBreakOpen(false);
-          setMode(pendingMode || 'break');
-          setPendingMode(null);
-        }}
-      />
     </ScrollView>
   );
 }

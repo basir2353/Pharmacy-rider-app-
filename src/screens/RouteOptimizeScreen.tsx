@@ -12,7 +12,7 @@ import { useFocusEffect, useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { PrimaryButton } from '../components/ui';
+import { Card, PrimaryButton } from '../components/ui';
 import { useTheme } from '../context/ThemeContext';
 import { optimizeRiderRoute } from '../lib/api';
 import { getGpsSnapshot, subscribeGps, type GpsSnapshot } from '../lib/riderGps';
@@ -69,15 +69,16 @@ export function RouteOptimizeScreen() {
       if (snap.latitude != null && snap.longitude != null) {
         lastSample.current = { lat: snap.latitude, lng: snap.longitude };
       }
-      setMonitoring(payload.route.stops.length > 0);
+      const stopCount = payload.route.marketplacePlan?.stops.length || payload.route.stops.length;
+      setMonitoring(stopCount > 0);
       setMonitorNote(
         reason === 'deviation'
           ? `Route recalculated after deviation · ${payload.route.distanceKm.toFixed(1)} km · ~${Math.round(payload.route.durationSec / 60)} min (not traffic-aware)`
-          : payload.route.stops.length
+          : stopCount
             ? 'Monitoring GPS for meaningful route deviation…'
             : 'No active stops — monitoring stopped.',
       );
-      if (!payload.route.stops.length) {
+      if (!stopCount) {
         setMonitoring(false);
       }
     } catch (err) {
@@ -101,12 +102,18 @@ export function RouteOptimizeScreen() {
   useFocusEffect(
     useCallback(() => {
       focusedRef.current = true;
+      if (routeRef.current) void refresh('resume');
       return () => {
         focusedRef.current = false;
         setMonitoring(false);
       };
-    }, []),
+    }, [refresh]),
   );
+
+  const openNavigation = (app: 'maps' | 'waze', point: { lat: number; lng: number; address?: string }) => {
+    const open = app === 'maps' ? openGoogleMapsNavigation : openWazeNavigation;
+    void open(point).catch(() => setError('Could not open navigation. Check your map app and try again.'));
+  };
 
   useEffect(() => {
     const unsub = subscribeGps((snap) => {
@@ -133,13 +140,14 @@ export function RouteOptimizeScreen() {
 
       if (snap.latitude == null || snap.longitude == null) return;
       const current = routeRef.current;
-      if (!current?.stops?.length) {
+      if (!current || !(current.marketplacePlan?.stops.length || current.stops.length)) {
         setMonitoring(false);
         return;
       }
 
-      const geometry = current.geometry?.coordinates ?? null;
-      const stopPath: LatLng[] = current.stops.map((s) => ({ lat: s.lat, lng: s.lng }));
+      const plannedStops = current.marketplacePlan?.stops;
+      const geometry = plannedStops?.length ? null : current.geometry?.coordinates ?? null;
+      const stopPath: LatLng[] = (plannedStops?.length ? plannedStops : current.stops).map((s) => ({ lat: s.lat, lng: s.lng }));
       const decision = evaluateRouteDeviation({
         lat: snap.latitude,
         lng: snap.longitude,
@@ -180,8 +188,8 @@ export function RouteOptimizeScreen() {
     >
       <Text style={[typography.title, { color: colors.text }]}>Smart route</Text>
       <Text style={[styles.sub, { color: colors.textMuted }]}>
-        Optimizes active delivery stops via backend OSRM. Not traffic-aware. After optimize, GPS is monitored for
-        meaningful deviation (drift filtered; cooldown between recalcs). Monitoring stops when the trip ends.
+        Review suggested pickup and delivery stops. Marketplace estimates use straight-line distance. Other routes
+        may use the configured routing provider. GPS monitoring pauses when the trip ends.
       </Text>
 
       <PrimaryButton
@@ -193,7 +201,7 @@ export function RouteOptimizeScreen() {
       {error ? <Text style={{ color: colors.danger, marginTop: 10 }}>{error}</Text> : null}
       {busy && !route ? <ActivityIndicator style={{ marginTop: 16 }} color={colors.primary} /> : null}
 
-      <View style={[styles.card, { borderColor: colors.border, backgroundColor: colors.surface, marginTop: 12 }]}>
+      <Card style={[styles.card, { marginTop: 12 }]}>
         <Text style={{ color: colors.text, fontWeight: '800' }}>
           Auto-recalc: {monitoring ? 'ON' : 'OFF'}
         </Text>
@@ -216,10 +224,50 @@ export function RouteOptimizeScreen() {
             }}
           />
         ) : null}
-      </View>
+      </Card>
 
       {route ? (
-        <View style={[styles.card, { borderColor: colors.border, backgroundColor: colors.surface }]}>
+        <Card style={styles.card}>
+          {route.marketplacePlan?.unavailableReason ? (
+            <Text style={{ color: colors.danger }}>{route.marketplacePlan.unavailableReason}</Text>
+          ) : null}
+          {route.marketplacePlan?.stops.length ? (
+            <>
+              <Text style={{ color: colors.text, fontWeight: '800' }}>
+                Pharmacy pickups and deliveries
+              </Text>
+              <Text style={{ color: colors.textMuted, marginTop: 4 }}>
+                {route.marketplacePlan.distanceKm.toFixed(1)} km · ~{Math.round(route.marketplacePlan.durationSec / 60)} min
+                {' '}· straight-line estimates, no live traffic
+              </Text>
+              {route.marketplacePlan.stops.map((stop) => (
+                <View key={stop.id} style={[styles.stop, { borderColor: colors.border }]}>
+                  <Text style={{ color: colors.text, fontWeight: '800' }}>
+                    {stop.sequence}. {stop.kind === 'pickup' ? 'Pharmacy pickup' : 'Customer delivery'}
+                    {stop.sequence === 1 ? ' · Next stop' : ''}
+                  </Text>
+                  <Text style={{ color: colors.textMuted }}>{stop.label}</Text>
+                  <Text style={{ color: colors.textSecondary }}>
+                    {stop.legKm.toFixed(1)} km from previous stop · ~{Math.round(stop.legSeconds / 60)} min
+                  </Text>
+                  <View style={styles.row}>
+                    {stop.orderNumbers.map((number) => (
+                      <Pressable key={number} onPress={() => navigation.navigate('OrderDetail', { number })}>
+                        <Text style={{ color: colors.primary, fontWeight: '700' }}>{number}</Text>
+                      </Pressable>
+                    ))}
+                    <Pressable accessibilityRole="button" onPress={() => openNavigation('maps', { lat: stop.lat, lng: stop.lng, address: stop.label })}>
+                      <Text style={{ color: colors.primary, fontWeight: '700' }}>Maps</Text>
+                    </Pressable>
+                    <Pressable accessibilityRole="button" onPress={() => openNavigation('waze', { lat: stop.lat, lng: stop.lng, address: stop.label })}>
+                      <Text style={{ color: colors.primary, fontWeight: '700' }}>Waze</Text>
+                    </Pressable>
+                  </View>
+                </View>
+              ))}
+            </>
+          ) : (
+          <>
           <Text style={{ color: colors.text, fontWeight: '800' }}>
             {route.distanceKm.toFixed(1)} km · ~{Math.round(route.durationSec / 60)} min
           </Text>
@@ -265,7 +313,9 @@ export function RouteOptimizeScreen() {
               </View>
             </View>
           ))}
-        </View>
+          </>
+          )}
+        </Card>
       ) : null}
     </ScrollView>
   );
@@ -274,7 +324,7 @@ export function RouteOptimizeScreen() {
 const styles = StyleSheet.create({
   screen: { padding: spacing.lg, paddingBottom: 40, gap: 10 },
   sub: { lineHeight: 20, marginBottom: 8 },
-  card: { marginTop: 12, borderWidth: 1, borderRadius: 14, padding: 14 },
+  card: { marginTop: 12, borderRadius: 18, padding: spacing.lg },
   stop: { borderTopWidth: 1, marginTop: 12, paddingTop: 12, gap: 4 },
   row: { flexDirection: 'row', gap: 16, marginTop: 8 },
 });

@@ -1,7 +1,11 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
-import { verifyPickupCodeAgainstOrder } from './pickupVerify';
+import {
+  expectedPackageCode,
+  validatePickupQuantities,
+  verifyPickupCodeAgainstOrder,
+} from './pickupVerify';
 import type { RiderOrder } from '../types';
 
 const sample: RiderOrder = {
@@ -46,5 +50,28 @@ describe('verifyPickupCodeAgainstOrder', () => {
   it('rejects unrelated codes', () => {
     const result = verifyPickupCodeAgainstOrder('OTHER-999', sample);
     assert.equal(result.ok, false);
+  });
+
+  it('rejects partial identifiers and missing quantities', () => {
+    for (const code of ['1001', 'ORD-100', 'SKU-778', 'SKU7788', 'PKG-ORD-1001-extra']) {
+      assert.equal(verifyPickupCodeAgainstOrder(code, sample).ok, false);
+    }
+    assert.equal(validatePickupQuantities(sample.items!, {}).ok, false);
+  });
+
+  it('rejects a barcode shared by different products', () => {
+    const order = { ...sample, items: [...sample.items!, { ...sample.items![0], productId: 'p2', sku: 'SKU-2' }] };
+    assert.equal(verifyPickupCodeAgainstOrder('6281001234567', order).ok, false);
+  });
+
+  it('matches package ID and validates item quantities', () => {
+    assert.equal(expectedPackageCode(sample), 'PKG-ORD-1001');
+    const pkgMatch = verifyPickupCodeAgainstOrder('PKG-ORD-1001', sample);
+    assert.equal(pkgMatch.ok, true);
+    if (pkgMatch.ok) assert.equal(pkgMatch.matched, 'package_id');
+
+    assert.equal(validatePickupQuantities(sample.items!, { 'SKU-7788': 2 }).ok, true);
+    assert.equal(validatePickupQuantities(sample.items!, { 'SKU-7788': 1 }).ok, false);
+    assert.equal(validatePickupQuantities(sample.items!, { 'SKU-7788': 3 }).ok, false);
   });
 });

@@ -1,5 +1,6 @@
 import React, { useCallback, useMemo, useState } from 'react';
 import {
+  ActivityIndicator,
   FlatList,
   Pressable,
   RefreshControl,
@@ -23,11 +24,10 @@ import { loadRiderOrders } from '../lib/api';
 import { useCurrencyConfig } from '../lib/currency';
 import {
   formatMoney,
-  isActiveOrder,
-  isCompleted,
-  isInProgress,
   statusBadge,
 } from '../lib/orderStatus';
+import { matchesOrderCategory, type OrderCategory } from '../lib/orderCategories';
+import { relatedOrderProgress } from '../lib/relatedOrderProgress';
 import type { RiderOrder } from '../types';
 import { radii, shadows, spacing, typography } from '../theme';
 import type { AppStackParamList, MainTabParamList } from '../navigation/types';
@@ -37,7 +37,7 @@ type Nav = CompositeNavigationProp<
   NativeStackNavigationProp<AppStackParamList>
 >;
 
-type Filter = 'all' | 'progress' | 'completed';
+type Filter = OrderCategory;
 
 export function OrdersScreen() {
   const insets = useSafeAreaInsets();
@@ -74,21 +74,19 @@ export function OrdersScreen() {
     }, [refresh, route.params?.filter]),
   );
 
-  const counts = useMemo(
-    () => ({
-      // All = open assigned work only. Delivered orders belong under Completed.
-      all: orders.filter(isActiveOrder).length,
-      progress: orders.filter(isInProgress).length,
-      completed: orders.filter(isCompleted).length,
-    }),
-    [orders],
+  const visible = useMemo(
+    () => orders.filter((order) => matchesOrderCategory(order.status, filter)),
+    [orders, filter],
   );
-
-  const visible = useMemo(() => {
-    if (filter === 'progress') return orders.filter(isInProgress);
-    if (filter === 'completed') return orders.filter(isCompleted);
-    return orders.filter(isActiveOrder);
-  }, [orders, filter]);
+  const relatedProgress = useMemo(() => relatedOrderProgress(orders), [orders]);
+  const categories: Array<{ id: Filter; label: string }> = [
+    { id: 'all', label: t('orders.all') },
+    { id: 'assigned', label: t('orders.assigned') },
+    { id: 'pickup', label: t('orders.pickup') },
+    { id: 'delivery', label: t('orders.delivery') },
+    { id: 'completed', label: t('orders.completed') },
+    { id: 'issues', label: t('orders.issues') },
+  ];
 
   return (
     <View style={{ flex: 1, backgroundColor: colors.background, paddingTop: insets.top + 8 }}>
@@ -108,6 +106,7 @@ export function OrdersScreen() {
         <Text style={[styles.title, { color: colors.text }]}>{t('orders.title')}</Text>
         <View style={styles.headerSpacer} />
       </View>
+      <Text style={[styles.intro, { color: colors.textSecondary }]}>Track each pharmacy parcel from assignment through pickup and delivery.</Text>
 
       {/* Fixed-height strip prevents pill stretch inside nested ScrollView */}
       <View style={styles.tabsWrap}>
@@ -117,24 +116,11 @@ export function OrdersScreen() {
           style={styles.tabsScroll}
           contentContainerStyle={styles.tabsContent}
         >
-          <Tab
-            colors={colors}
-            label={`${t('orders.all')} (${counts.all})`}
-            active={filter === 'all'}
-            onPress={() => setFilter('all')}
-          />
-          <Tab
-            colors={colors}
-            label={`${t('orders.inProgress')} (${counts.progress})`}
-            active={filter === 'progress'}
-            onPress={() => setFilter('progress')}
-          />
-          <Tab
-            colors={colors}
-            label={`${t('orders.completed')} (${counts.completed})`}
-            active={filter === 'completed'}
-            onPress={() => setFilter('completed')}
-          />
+          {categories.map((category) => (
+            <Tab key={category.id} colors={colors}
+              label={`${category.label} (${orders.filter((order) => matchesOrderCategory(order.status, category.id)).length})`}
+              active={filter === category.id} onPress={() => setFilter(category.id)} />
+          ))}
         </ScrollView>
       </View>
 
@@ -145,13 +131,27 @@ export function OrdersScreen() {
         refreshControl={
           <RefreshControl refreshing={refreshing} onRefresh={() => void refresh(true)} />
         }
-        ListEmptyComponent={
-          <Text style={{ textAlign: 'center', color: colors.textMuted, marginTop: 48, paddingHorizontal: 20 }}>
-            {loading ? t('common.loading') : error || t('orders.empty')}
-          </Text>
-        }
+        ListEmptyComponent={loading ? (
+          <View style={styles.stateCard}>
+            <ActivityIndicator color={colors.primary} />
+            <Text style={{ textAlign: 'center', color: colors.textSecondary, marginTop: 10 }}>{t('common.loading')}</Text>
+          </View>
+        ) : error ? (
+          <View style={[styles.stateCard, { backgroundColor: colors.surface, borderColor: colors.border }]}>
+            <Text accessibilityRole="alert" style={{ color: colors.danger, textAlign: 'center' }}>{error}</Text>
+            <Pressable accessibilityRole="button" onPress={() => void refresh()} style={[styles.retry, { borderColor: colors.border }]}>
+              <Text style={{ color: colors.primary, fontWeight: '800' }}>{t('chat.retry')}</Text>
+            </Pressable>
+          </View>
+        ) : (
+          <View style={[styles.stateCard, { backgroundColor: colors.surface, borderColor: colors.border }]}>
+            <Icon name="box-open" size="xl" color={colors.textMuted} />
+            <Text style={{ color: colors.textSecondary, textAlign: 'center', marginTop: 10 }}>{t('orders.empty')}</Text>
+          </View>
+        )}
         renderItem={({ item }) => {
           const badge = statusBadge(item.status, colors, t);
+          const related = item.checkoutGroupId ? relatedProgress.get(item.checkoutGroupId) : undefined;
           return (
             <Pressable
               style={[styles.card, shadows.card, { backgroundColor: colors.surface }]}
@@ -163,12 +163,32 @@ export function OrdersScreen() {
                 </Text>
                 <StatusBadge {...badge} />
               </View>
+              {item.storeName || item.storeAddress ? (
+                <Text style={[styles.meta, { color: colors.textSecondary }]}>
+                  {t('orders.pharmacy')}: {item.storeName || item.storeAddress}
+                  {item.storeName && item.storeAddress ? ` · ${item.storeAddress}` : ''}
+                </Text>
+              ) : null}
+              {related && related.total > 1 ? (
+                <Text style={[styles.meta, { color: colors.textSecondary }]}>
+                  {t('orders.relatedLoaded')}: {related.delivered}/{related.total} {t('orders.completed')}
+                </Text>
+              ) : null}
               <View style={styles.addrRow}>
                 <Icon name="map-marker" size="sm" color={colors.textMuted} />
                 <Text style={[styles.meta, { flex: 1, color: colors.textSecondary }]} numberOfLines={2}>
                   {item.addressLine || item.storeAddress || t('orders.addressPending')}
                 </Text>
               </View>
+              <Text style={[styles.meta, { color: colors.textSecondary }]}>
+                {t('order.payment')}: {item.paymentLabel}
+                {item.itemCount != null ? ` · ${t('orders.items')}: ${item.itemCount}` : ''}
+              </Text>
+              {item.cod?.isCod && item.cod.expectedAmount != null ? (
+                <Text style={[styles.meta, { color: colors.text, fontWeight: '700' }]}>
+                  {t('orders.cashDue')}: {formatMoney(item.cod.expectedAmount)}
+                </Text>
+              ) : null}
               {item.deliveryDistanceKm != null ? (
                 <Text style={[styles.meta, { color: colors.textSecondary }]}>
                   {t('orders.distance')} · {item.deliveryDistanceKm.toFixed(1)} km
@@ -254,6 +274,9 @@ const styles = StyleSheet.create({
     height: 44,
     marginBottom: spacing.sm,
   },
+  intro: { paddingHorizontal: spacing.xl, marginBottom: 8, fontSize: 13, lineHeight: 18 },
+  stateCard: { marginTop: 32, marginHorizontal: spacing.xl, borderRadius: radii.lg, borderWidth: 1, padding: spacing.xl, alignItems: 'center', justifyContent: 'center', minHeight: 132 },
+  retry: { borderWidth: 1, borderRadius: radii.pill, marginTop: 14, paddingHorizontal: 18, paddingVertical: 9 },
   tabsScroll: {
     flexGrow: 0,
   },

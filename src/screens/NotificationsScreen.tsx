@@ -1,5 +1,6 @@
 import React, { useCallback, useMemo, useState } from 'react';
 import {
+  ActivityIndicator,
   FlatList,
   Pressable,
   RefreshControl,
@@ -14,10 +15,26 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useI18n } from '../context/I18nContext';
 import { useTheme } from '../context/ThemeContext';
-import { loadRiderNotifications, markRiderNotificationsRead } from '../lib/api';
+import {
+  loadRiderNotifications,
+  loadRiderOffers,
+  markRiderNotificationsRead,
+  respondToRiderOffer,
+} from '../lib/api';
 import type { AppStackParamList } from '../navigation/types';
 import type { RiderNotification } from '../types';
 import { radii, shadows, spacing, typography } from '../theme';
+
+/** Fix common UTF-8 mojibake already stored in notification bodies (e.g. â€” → —). */
+function cleanNotificationText(value: string): string {
+  return value
+    .replace(/\u00e2\u20ac\u201d/g, '—')
+    .replace(/â€”/g, '—')
+    .replace(/â€“/g, '–')
+    .replace(/â€™/g, "'")
+    .replace(/â€œ|â€\x9d/g, '"')
+    .trim();
+}
 
 function orderNumberFromItem(item: RiderNotification): string {
   const data = item.data || {};
@@ -59,6 +76,8 @@ export function NotificationsScreen() {
   const { t } = useI18n();
   const { colors } = useTheme();
   const [items, setItems] = useState<RiderNotification[]>([]);
+  const [offers, setOffers] = useState<Awaited<ReturnType<typeof loadRiderOffers>>['offers']>([]);
+  const [offerBusyId, setOfferBusyId] = useState<string | null>(null);
   const [unread, setUnread] = useState(0);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -68,8 +87,12 @@ export function NotificationsScreen() {
     setLoading(true);
     setError('');
     try {
-      const payload = await loadRiderNotifications();
+      const [payload, offersPayload] = await Promise.all([
+        loadRiderNotifications(),
+        loadRiderOffers().catch(() => ({ summary: null, offers: [] })),
+      ]);
       setItems(payload.notifications || []);
+      setOffers(offersPayload.offers || []);
       setUnread(payload.unreadCount || 0);
     } catch (err) {
       setError(err instanceof Error ? err.message : t('common.error'));
@@ -77,6 +100,20 @@ export function NotificationsScreen() {
       setLoading(false);
     }
   }, [t]);
+
+  const handleOfferResponse = async (offerId: string, response: 'accepted' | 'rejected') => {
+    if (offerBusyId) return;
+    setOfferBusyId(offerId);
+    setError('');
+    try {
+      await respondToRiderOffer(offerId, response);
+      await refresh();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not respond to offer');
+    } finally {
+      setOfferBusyId(null);
+    }
+  };
 
   useFocusEffect(
     useCallback(() => {
@@ -130,6 +167,8 @@ export function NotificationsScreen() {
           Activity Center
         </Text>
         <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={`${t('notifications.markAll')} (${unread})`}
           onPress={() =>
             void markRiderNotificationsRead(true)
               .then(() => refresh())
@@ -143,77 +182,191 @@ export function NotificationsScreen() {
       </View>
 
       <Text style={[styles.hubIntro, { color: colors.textSecondary }]}>
-        Assignment, pickup, delivery, COD and GPS alerts from the rider inbox and FCM. Opening an
-        order only works when Backend marks it accessible to you.
+        Assignment, pickup, delivery, COD and GPS alerts. Orders open only when assigned to you.
       </Text>
+      {error && items.length ? <Text accessibilityRole="alert" style={{ color: colors.danger, paddingHorizontal: spacing.xl, marginBottom: spacing.sm, fontWeight: '600' }}>{error}</Text> : null}
 
       <ScrollView
         horizontal
         showsHorizontalScrollIndicator={false}
+        style={styles.filterScroll}
         contentContainerStyle={styles.filterRow}
       >
-        {filters.map((entry) => (
-          <Pressable
-            key={entry.key}
-            style={[
-              styles.filterChip,
-              { borderColor: colors.border, backgroundColor: colors.surface },
-              filter === entry.key && { borderColor: colors.primary, backgroundColor: colors.primarySoft },
-            ]}
-            onPress={() => setFilter(entry.key)}
-          >
-            <Text
-              style={{
-                color: filter === entry.key ? colors.primary : colors.textSecondary,
-                fontWeight: '700',
-                fontSize: 12,
-              }}
+        {filters.map((entry) => {
+          const active = filter === entry.key;
+          return (
+            <Pressable
+              key={entry.key}
+              style={[
+                styles.filterChip,
+                { borderColor: colors.border, backgroundColor: colors.surface },
+                active && { borderColor: colors.primary, backgroundColor: colors.primarySoft },
+              ]}
+              onPress={() => setFilter(entry.key)}
             >
-              {entry.label}
-            </Text>
-          </Pressable>
-        ))}
+              <Text
+                style={{
+                  color: active ? colors.primary : colors.textSecondary,
+                  fontWeight: '700',
+                  fontSize: 12,
+                }}
+              >
+                {entry.label}
+              </Text>
+            </Pressable>
+          );
+        })}
       </ScrollView>
 
       <FlatList
         data={filtered}
         keyExtractor={(item) => item.id}
-        contentContainerStyle={{ padding: spacing.xl, paddingBottom: 40 }}
+        contentContainerStyle={{ paddingHorizontal: spacing.xl, paddingTop: spacing.sm, paddingBottom: 40 }}
         refreshControl={<RefreshControl refreshing={loading} onRefresh={() => void refresh()} />}
-        ListEmptyComponent={
-          <Text style={{ textAlign: 'center', color: colors.textMuted, marginTop: 48 }}>
-            {error || t('notifications.empty')}
-          </Text>
+        ListHeaderComponent={
+          offers.length > 0 ? (
+            <View style={{ marginBottom: 12 }}>
+              <Text style={{ fontWeight: '800', fontSize: 13, color: colors.textSecondary, marginBottom: 8, textTransform: 'uppercase' }}>
+                Delivery Assignment Offers
+              </Text>
+              {offers.slice(0, 10).map((offer) => {
+                const actionable = offer.status === 'pending' || offer.status === 'notified';
+                const busy = offerBusyId === offer.id;
+                return (
+                  <View
+                    key={offer.id}
+                    style={[
+                      styles.card,
+                      shadows.card,
+                      {
+                        backgroundColor: colors.surface,
+                        borderColor: actionable ? colors.primary : colors.border,
+                      },
+                    ]}
+                  >
+                    <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+                      <Text style={{ fontWeight: '800', color: colors.text, fontSize: 15 }}>
+                        {offer.orderNumber}
+                      </Text>
+                      <Text
+                        style={{
+                          fontSize: 11,
+                          fontWeight: '800',
+                          color: actionable ? colors.primary : colors.textSecondary,
+                          textTransform: 'uppercase',
+                        }}
+                      >
+                        {offer.status}
+                      </Text>
+                    </View>
+                    <Text style={{ marginTop: 4, color: colors.textSecondary, fontSize: 13 }}>
+                      {offer.customerName} · {offer.addressLine || 'Delivery address'}
+                    </Text>
+                    <Text style={{ marginTop: 4, color: colors.textMuted, fontSize: 12 }}>
+                      Expires: {new Date(offer.expiresAt).toLocaleString()}
+                    </Text>
+                    {actionable ? (
+                      <View style={{ flexDirection: 'row', gap: 8, marginTop: 10 }}>
+                        <Pressable
+                          disabled={busy}
+                          onPress={() => void handleOfferResponse(offer.id, 'accepted')}
+                          style={{
+                            flex: 1,
+                            backgroundColor: colors.primary,
+                            paddingVertical: 10,
+                            borderRadius: radii.sm,
+                            alignItems: 'center',
+                          }}
+                        >
+                          <Text style={{ color: '#fff', fontWeight: '800', fontSize: 13 }}>
+                            {busy ? 'Working…' : 'Accept'}
+                          </Text>
+                        </Pressable>
+                        <Pressable
+                          disabled={busy}
+                          onPress={() => void handleOfferResponse(offer.id, 'rejected')}
+                          style={{
+                            flex: 1,
+                            backgroundColor: colors.surface,
+                            borderWidth: 1,
+                            borderColor: colors.border,
+                            paddingVertical: 10,
+                            borderRadius: radii.sm,
+                            alignItems: 'center',
+                          }}
+                        >
+                          <Text style={{ color: colors.danger, fontWeight: '800', fontSize: 13 }}>
+                            Reject
+                          </Text>
+                        </Pressable>
+                      </View>
+                    ) : null}
+                  </View>
+                );
+              })}
+            </View>
+          ) : undefined
         }
-        renderItem={({ item }) => (
-          <Pressable
-            style={[
-              styles.card,
-              shadows.card,
-              { backgroundColor: colors.surface },
-              !item.read && { borderWidth: 1, borderColor: colors.primary },
-            ]}
-            onPress={() => void openItem(item)}
-          >
-            <Text style={{ fontSize: 11, fontWeight: '700', color: colors.primary, textTransform: 'uppercase' }}>
-              {activityFilter(item)}
-            </Text>
-            <Text style={{ fontWeight: '800', color: colors.text, marginTop: 4 }}>{item.title}</Text>
-            <Text style={{ marginTop: 4, color: colors.textSecondary, lineHeight: 18 }}>{item.body}</Text>
-            <Text style={{ marginTop: 8, color: colors.textMuted, fontSize: 11 }}>
-              {new Date(item.createdAt).toLocaleString()}
-            </Text>
-            {orderNumberFromItem(item) && item.orderAccessible === true ? (
-              <Text style={{ marginTop: 8, color: colors.primary, fontWeight: '700', fontSize: 12 }}>
-                {t('notifications.openOrder')} {orderNumberFromItem(item)}
-              </Text>
-            ) : orderNumberFromItem(item) ? (
-              <Text style={{ marginTop: 8, color: colors.textMuted, fontSize: 11 }}>
-                {t('notifications.notAssigned')}
-              </Text>
-            ) : null}
+        ListEmptyComponent={loading ? (
+          <View style={[styles.state, { backgroundColor: colors.surface, borderColor: colors.border }]}>
+            <ActivityIndicator color={colors.primary} />
+            <Text style={{ textAlign: 'center', color: colors.textSecondary, marginTop: 10 }}>{t('common.loading')}</Text>
+          </View>
+        ) : error ? (
+          <Pressable accessibilityRole="button" onPress={() => void refresh()} style={[styles.state, { backgroundColor: colors.surface, borderColor: colors.border }]}>
+            <Text style={{ textAlign: 'center', color: colors.danger }}>{error}</Text>
+            <Text style={{ color: colors.primary, fontWeight: '800', marginTop: 10 }}>{t('chat.retry')}</Text>
           </Pressable>
+        ) : (
+          <View style={[styles.state, { backgroundColor: colors.surface, borderColor: colors.border }]}>
+            <Text style={{ textAlign: 'center', color: colors.textMuted }}>{t('notifications.empty')}</Text>
+          </View>
         )}
+        renderItem={({ item }) => {
+          const kind = activityFilter(item);
+          const orderNumber = orderNumberFromItem(item);
+          return (
+            <Pressable
+              style={[
+                styles.card,
+                shadows.card,
+                { backgroundColor: colors.surface, borderColor: colors.border },
+                !item.read && { borderColor: colors.primary },
+              ]}
+              onPress={() => void openItem(item)}
+            >
+              <Text
+                style={{
+                  fontSize: 11,
+                  fontWeight: '700',
+                  color: colors.primary,
+                  textTransform: 'uppercase',
+                  letterSpacing: 0.4,
+                }}
+              >
+                {kind}
+              </Text>
+              <Text style={{ fontWeight: '800', color: colors.text, marginTop: 6, fontSize: 16 }}>
+                {cleanNotificationText(item.title)}
+              </Text>
+              <Text style={{ marginTop: 6, color: colors.textSecondary, lineHeight: 20, fontSize: 13 }}>
+                {cleanNotificationText(item.body)}
+              </Text>
+              <Text style={{ marginTop: 10, color: colors.textMuted, fontSize: 11 }}>
+                {new Date(item.createdAt).toLocaleString()}
+              </Text>
+              {orderNumber && item.orderAccessible === true ? (
+                <Text style={{ marginTop: 10, color: colors.primary, fontWeight: '700', fontSize: 13 }}>
+                  {t('notifications.openOrder')} {orderNumber}
+                </Text>
+              ) : orderNumber ? (
+                <Text style={{ marginTop: 10, color: colors.textMuted, fontSize: 11 }}>
+                  {t('notifications.notAssigned')}
+                </Text>
+              ) : null}
+            </Pressable>
+          );
+        }}
       />
     </View>
   );
@@ -233,24 +386,31 @@ const styles = StyleSheet.create({
   },
   hubIntro: {
     paddingHorizontal: spacing.xl,
-    fontSize: 12,
-    lineHeight: 17,
+    fontSize: 13,
+    lineHeight: 18,
+    marginBottom: spacing.md,
+  },
+  filterScroll: {
+    flexGrow: 0,
     marginBottom: spacing.sm,
   },
   filterRow: {
     paddingHorizontal: spacing.xl,
+    paddingRight: spacing.xxl,
     gap: 8,
-    paddingBottom: spacing.sm,
+    alignItems: 'center',
   },
   filterChip: {
     borderWidth: 1,
     borderRadius: radii.pill,
-    paddingHorizontal: 12,
-    paddingVertical: 7,
+    paddingHorizontal: 14,
+    paddingVertical: 8,
   },
   card: {
     borderRadius: radii.lg,
+    borderWidth: 1,
     padding: spacing.lg,
     marginBottom: spacing.md,
   },
+  state: { marginHorizontal: spacing.xl, marginTop: 24, padding: spacing.xl, borderRadius: radii.lg, borderWidth: 1, alignItems: 'center' },
 });

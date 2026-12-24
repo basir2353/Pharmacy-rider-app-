@@ -7,7 +7,7 @@ import {
   Text,
   View,
 } from 'react-native';
-import { useFocusEffect, useNavigation } from '@react-navigation/native';
+import { useFocusEffect, useNavigation, useRoute, type RouteProp } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -26,6 +26,8 @@ import type { TranslationKey } from '../i18n/translations';
 const FILTERS: { id: string; labelKey: TranslationKey }[] = [
   { id: 'all', labelKey: 'history.all' },
   { id: 'delivered', labelKey: 'history.delivered' },
+  { id: 'failed', labelKey: 'history.failed' },
+  { id: 'returned', labelKey: 'history.returned' },
   { id: 'cancelled', labelKey: 'history.cancelled' },
   { id: 'rejected', labelKey: 'history.rejected' },
   { id: 'active', labelKey: 'history.active' },
@@ -34,11 +36,12 @@ const FILTERS: { id: string; labelKey: TranslationKey }[] = [
 export function DeliveryHistoryScreen() {
   const insets = useSafeAreaInsets();
   const navigation = useNavigation<NativeStackNavigationProp<AppStackParamList>>();
+  const route = useRoute<RouteProp<AppStackParamList, 'DeliveryHistory'>>();
   const { t } = useI18n();
   const { colors } = useTheme();
   useCurrencyConfig();
   const styles = useMemo(() => createStyles(colors), [colors]);
-  const [status, setStatus] = useState('all');
+  const [status, setStatus] = useState<string>(route.params?.status || 'all');
   const [items, setItems] = useState<RiderHistoryItem[]>([]);
   const [error, setError] = useState('');
   const [refreshing, setRefreshing] = useState(false);
@@ -105,8 +108,14 @@ export function DeliveryHistoryScreen() {
         contentContainerStyle={styles.listContent}
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => void refresh()} />}
       >
-        {error ? <Text style={styles.error}>{error}</Text> : null}
-        {items.length === 0 ? (
+        {error ? (
+          <Card style={{ backgroundColor: colors.surface }}>
+            <Text accessibilityRole="alert" style={styles.error}>{error}</Text>
+            <Pressable accessibilityRole="button" onPress={() => void refresh()} style={{ alignSelf: 'flex-start', paddingVertical: 8 }}>
+              <Text style={{ color: colors.primary, fontWeight: '800' }}>{t('chat.retry')}</Text>
+            </Pressable>
+          </Card>
+        ) : items.length === 0 ? (
           <Card style={{ backgroundColor: colors.surface }}>
             <Text style={styles.empty}>{t('history.empty')}</Text>
           </Card>

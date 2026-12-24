@@ -21,6 +21,7 @@ export type GpsSnapshot = {
   activeOrderNumbers: string[];
   latitude: number | null;
   longitude: number | null;
+  accuracy?: number | null;
 };
 
 type Listener = (snapshot: GpsSnapshot) => void;
@@ -105,19 +106,21 @@ async function sendOnce(force = false): Promise<void> {
     if (!allowed) {
       publish({
         status: 'permission_denied',
+        latitude: null, longitude: null, accuracy: null,
         message: 'Location permission denied. Enable it to share live delivery GPS.',
         activeOrderNumbers: numbers,
       });
       return;
     }
 
-    let pos: { latitude: number; longitude: number };
+    let pos: { latitude: number; longitude: number; accuracy: number | null };
     try {
       pos = await getCurrentPosition();
     } catch (error) {
       const kind = classifyLocationError(error);
       publish({
         status: kind === 'gps_disabled' ? 'gps_disabled' : 'error',
+        latitude: null, longitude: null, accuracy: null,
         message:
           kind === 'gps_disabled'
             ? 'GPS is turned off. Enable device location for live tracking.'
@@ -139,6 +142,7 @@ async function sendOnce(force = false): Promise<void> {
         activeOrderNumbers: numbers,
         latitude: pos.latitude,
         longitude: pos.longitude,
+        accuracy: pos.accuracy,
       });
     } catch (error) {
       if (isTransportFailure(error)) {
@@ -148,6 +152,7 @@ async function sendOnce(force = false): Promise<void> {
           activeOrderNumbers: numbers,
           latitude: pos.latitude,
           longitude: pos.longitude,
+          accuracy: pos.accuracy,
         });
         return;
       }
@@ -157,6 +162,7 @@ async function sendOnce(force = false): Promise<void> {
         activeOrderNumbers: numbers,
         latitude: pos.latitude,
         longitude: pos.longitude,
+        accuracy: pos.accuracy,
       });
     }
   } finally {
@@ -220,6 +226,7 @@ export function stopRiderGpsLoop() {
     activeOrderNumbers: [],
     latitude: null,
     longitude: null,
+    accuracy: null,
   });
 }
 

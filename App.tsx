@@ -4,7 +4,7 @@ import { NavigationContainer, DarkTheme, DefaultTheme } from '@react-navigation/
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
-import { SafeAreaProvider } from 'react-native-safe-area-context';
+import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { AuthProvider, useAuth } from './src/context/AuthContext';
 import { I18nProvider, useI18n } from './src/context/I18nContext';
@@ -25,6 +25,8 @@ import { LiveTrackingScreen } from './src/screens/LiveTrackingScreen';
 import { MapScreen } from './src/screens/MapScreen';
 import { NotificationsScreen } from './src/screens/NotificationsScreen';
 import { OrderDetailScreen } from './src/screens/OrderDetailScreen';
+import { OrderChatScreen } from './src/screens/OrderChatScreen';
+import { ActivityScreen, MoreScreen } from './src/screens/RiderHubScreens';
 import { OrdersScreen } from './src/screens/OrdersScreen';
 import { ProfileScreen } from './src/screens/ProfileScreen';
 import { RegisterScreen } from './src/screens/RegisterScreen';
@@ -32,6 +34,8 @@ import { SignInScreen } from './src/screens/SignInScreen';
 import { SupportScreen } from './src/screens/SupportScreen';
 import { ShiftScreen } from './src/screens/ShiftScreen';
 import { RouteOptimizeScreen } from './src/screens/RouteOptimizeScreen';
+import { PerformanceScreen } from './src/screens/PerformanceScreen';
+import { HandoversScreen } from './src/screens/HandoversScreen';
 import { Icon, type FaName } from './src/components/Icon';
 import { colors as lightColors } from './src/theme';
 
@@ -67,7 +71,8 @@ function TabIcon({ label, focused }: { label: string; focused: boolean }) {
     Home: 'home',
     Orders: 'cube',
     Earnings: 'coins',
-    Profile: 'user',
+    Activity: 'history',
+    More: 'ellipsis-h',
   };
   return (
     <View style={{ alignItems: 'center' }}>
@@ -83,6 +88,7 @@ function TabIcon({ label, focused }: { label: string; focused: boolean }) {
 function MainTabs() {
   const { colors } = useTheme();
   const { t } = useI18n();
+  const insets = useSafeAreaInsets();
   return (
     <Tabs.Navigator
       screenOptions={({ route }) => ({
@@ -90,20 +96,21 @@ function MainTabs() {
         tabBarActiveTintColor: colors.primary,
         tabBarInactiveTintColor: colors.textMuted,
         tabBarStyle: {
-          height: 64,
-          paddingBottom: 8,
+          height: 56 + Math.max(insets.bottom, 6),
+          paddingBottom: Math.max(insets.bottom, 6),
           paddingTop: 8,
           borderTopColor: colors.border,
           backgroundColor: colors.surface,
         },
-        tabBarLabelStyle: { fontSize: 11, fontWeight: '700' },
+        tabBarLabelStyle: { fontSize: 10, fontWeight: '700' },
         tabBarIcon: ({ focused }) => <TabIcon label={route.name} focused={focused} />,
       })}
     >
       <Tabs.Screen name="Home" component={HomeScreen} options={{ title: t('tabs.home') }} />
       <Tabs.Screen name="Orders" component={OrdersScreen} options={{ title: t('tabs.orders') }} />
       <Tabs.Screen name="Earnings" component={EarningsScreen} options={{ title: t('tabs.earnings') }} />
-      <Tabs.Screen name="Profile" component={ProfileScreen} options={{ title: t('tabs.profile') }} />
+      <Tabs.Screen name="Activity" component={ActivityScreen} options={{ title: t('tabs.activity') }} />
+      <Tabs.Screen name="More" component={MoreScreen} options={{ title: t('tabs.more') }} />
     </Tabs.Navigator>
   );
 }
@@ -168,7 +175,10 @@ function MainNavigator() {
       <NotificationHeartbeat />
       <AppStack.Navigator screenOptions={{ headerShown: false }}>
         <AppStack.Screen name="Tabs" component={MainTabs} />
+        <AppStack.Screen name="Handovers" component={HandoversScreen} options={{ headerShown: true, title: 'Parcel handovers' }} />
         <AppStack.Screen name="OrderDetail" component={OrderDetailScreen} />
+        <AppStack.Screen name="OrderChat" component={OrderChatScreen} />
+        <AppStack.Screen name="Profile" component={ProfileScreen} />
         <AppStack.Screen name="Notifications" component={NotificationsScreen} />
         <AppStack.Screen name="LiveTracking" component={LiveTrackingScreen} />
         <AppStack.Screen name="CodCash" component={CodCashScreen} />
@@ -179,6 +189,7 @@ function MainNavigator() {
         <AppStack.Screen name="Support" component={SupportScreen} />
         <AppStack.Screen name="Shift" component={ShiftScreen} />
         <AppStack.Screen name="RouteOptimize" component={RouteOptimizeScreen} />
+        <AppStack.Screen name="Performance" component={PerformanceScreen} />
       </AppStack.Navigator>
     </>
   );
@@ -190,7 +201,11 @@ function Root() {
   if (booting) {
     return (
       <View style={[styles.boot, { backgroundColor: colors.background }]}>
+        <View style={[styles.bootMark, { backgroundColor: colors.primary }]}>
+          <Icon name="prescription-bottle-alt" size="xl" color="#fff" />
+        </View>
         <Text style={[styles.bootBrand, { color: colors.primary }]}>Hera Pharmacy</Text>
+        <Text style={{ color: colors.textSecondary, marginTop: 4 }}>Rider</Text>
         <ActivityIndicator size="large" color={colors.primary} style={{ marginTop: 16 }} />
       </View>
     );
@@ -252,4 +267,5 @@ const styles = StyleSheet.create({
     backgroundColor: lightColors.background,
   },
   bootBrand: { fontSize: 22, fontWeight: '800', color: lightColors.primary },
+  bootMark: { width: 64, height: 64, borderRadius: 20, alignItems: 'center', justifyContent: 'center', marginBottom: 14 },
 });

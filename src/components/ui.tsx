@@ -151,7 +151,7 @@ export function Card({
 }) {
   const { colors } = useTheme();
   return (
-    <View style={[styles.card, shadows.card, { backgroundColor: colors.surface }, style]}>
+    <View style={[styles.card, shadows.card, { backgroundColor: colors.surface, borderColor: colors.border }, style]}>
       {children}
     </View>
   );
@@ -306,6 +306,8 @@ const styles = StyleSheet.create({
     paddingVertical: 16,
     alignItems: 'center',
     justifyContent: 'center',
+    // Keep stacked actions visually separate (POD photo/signature, OTP, etc.).
+    marginBottom: spacing.sm,
   },
   field: {
     flexDirection: 'row',
@@ -321,6 +323,7 @@ const styles = StyleSheet.create({
   card: {
     borderRadius: radii.lg,
     padding: spacing.lg,
+    borderWidth: StyleSheet.hairlineWidth,
   },
   badge: {
     borderRadius: radii.pill,

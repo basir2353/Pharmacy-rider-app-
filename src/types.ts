@@ -62,6 +62,18 @@ export type RiderOrderItem = {
 export type RiderOrder = {
   id: string;
   number: string;
+  checkoutGroupId?: string | null;
+  relatedOrders?: Array<{ number: string; status: string; storeName: string }>;
+  parcelCustody?: {
+    state: string;
+    currentRider: { id: string; name: string } | null;
+    pickedUpAt: string | null;
+    closedAt: string | null;
+    history: Array<{
+      id: string; kind: string; fromRiderId: string | null; toRiderId: string | null;
+      reason: string; createdAt: string;
+    }>;
+  } | null;
   status: string;
   deliveryType: string;
   paymentLabel: string;
@@ -77,6 +89,9 @@ export type RiderOrder = {
   /** Present only when backend includes real pharmacy map coords. */
   storeLatitude?: number | null;
   storeLongitude?: number | null;
+  /** Present only when addressJson includes real delivery GPS. */
+  deliveryLatitude?: number | null;
+  deliveryLongitude?: number | null;
   addressLine?: string;
   customerName?: string;
   customerPhone?: string;
@@ -88,6 +103,13 @@ export type RiderOrder = {
     verified: boolean;
     verifiedAt: string | null;
     verifiedByRiderId: string | null;
+    packageCode?: string;
+    quantityVerified?: boolean;
+    packageCondition?: 'intact' | 'damaged' | null;
+    damageProofCount?: number;
+    rejectedAt?: string | null;
+    rejectionReason?: string;
+    rejectedByRiderId?: string | null;
   };
   cod?: RiderCodInfo;
   deliveryDistanceKm?: number | null;
@@ -117,6 +139,12 @@ export type RiderOrder = {
     podGpsDistanceM?: number | null;
     deliveryFailedAt?: string | null;
     deliveryFailReason?: string;
+    deliveryReturnInitiatedAt?: string | null;
+    deliveryReturnNote?: string;
+    deliveryReturnedAt?: string | null;
+    deliveryReturnCondition?: string;
+    deliveryRetryCount?: number;
+    lastDeliveryRetryAt?: string | null;
     deliveredAt: string | null;
   };
   deliveryProofs?: Array<{
@@ -247,6 +275,42 @@ export type RiderEarnings = {
     codCollected: number;
     paymentStatus: string;
   }>;
+};
+
+export type RiderPerformanceAnalytics = {
+  range: string;
+  from: string | null;
+  to: string | null;
+  currency?: AppCurrency;
+  currencyCode?: CurrencyCode;
+  currencyConfig?: CurrencyConfig;
+  completedDeliveries: number;
+  averageDeliveryTimeMinutes: number | null;
+  averageDeliveryTimeLabel: string | null;
+  validDurationCount: number;
+  customerRating: number | null;
+  customerRatingCount: number | null;
+  ratingDistribution: Record<string, number> | null;
+  customerRatingStatus: 'available' | 'not_available';
+  customerRatingReason: string;
+  acceptanceRate: number | null;
+  acceptedCount: number | null;
+  eligibleOfferCount: number | null;
+  acceptanceStatus: 'available' | 'not_available';
+  acceptanceReason: string;
+  failedDeliveries: number;
+  failedDeliveryRate: number | null;
+  failedDeliveryDenominator: number;
+  failedDeliveryFormula: string;
+  monthlyEarnings: {
+    amount: number;
+    status: 'associated_delivery_fees_not_rider_payout' | 'configured_ledger_earnings';
+    netEarnings: number | null;
+    pendingPayout: number | null;
+    paidAmount: number | null;
+    codCollectedExcluded: boolean;
+    payoutNote: string;
+  };
 };
 
 export type RiderHistoryItem = {

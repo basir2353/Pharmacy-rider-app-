@@ -14,7 +14,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Card } from '../components/ui';
 import { useI18n } from '../context/I18nContext';
 import { useTheme } from '../context/ThemeContext';
-import { loadRiderEarnings, loadSystemCurrency } from '../lib/api';
+import { loadRiderEarnings, loadRiderLedger, loadSystemCurrency } from '../lib/api';
 import { setAppCurrency, useCurrencyConfig } from '../lib/currency';
 import { formatMoney } from '../lib/orderStatus';
 import type { RiderEarnings } from '../types';
@@ -29,7 +29,9 @@ export function EarningsScreen() {
   const [from, setFrom] = useState('');
   const [to, setTo] = useState('');
   const [data, setData] = useState<RiderEarnings | null>(null);
+  const [ledger, setLedger] = useState<Awaited<ReturnType<typeof loadRiderLedger>> | null>(null);
   const [error, setError] = useState('');
+  const [ledgerError, setLedgerError] = useState('');
   const [refreshing, setRefreshing] = useState(false);
 
   const ranges = useMemo(
@@ -47,14 +49,19 @@ export function EarningsScreen() {
   const refresh = useCallback(async () => {
     setRefreshing(true);
     setError('');
+    setLedgerError('');
     try {
-      const [next, systemCurrency] = await Promise.all([
+      const [next, systemCurrency, ledgerPayload] = await Promise.all([
         loadRiderEarnings({
           range,
           from: range === 'custom' ? from : undefined,
           to: range === 'custom' ? to : undefined,
         }),
         loadSystemCurrency().catch(() => null),
+        loadRiderLedger(1, 20).catch((err) => {
+          setLedgerError(err instanceof Error ? err.message : 'Could not load earnings ledger');
+          return null;
+        }),
       ]);
       setAppCurrency(
         systemCurrency ??
@@ -64,6 +71,7 @@ export function EarningsScreen() {
           'PKR',
       );
       setData(next);
+      if (ledgerPayload) setLedger(ledgerPayload);
     } catch (err) {
       setError(err instanceof Error ? err.message : t('common.error'));
     } finally {
@@ -122,6 +130,14 @@ export function EarningsScreen() {
       <Text style={{ color: colors.textMuted, marginTop: 4, lineHeight: 18, fontSize: 12 }}>
         {data?.codNote || t('earnings.codNote')}
       </Text>
+
+      <Card style={{ marginTop: 12, backgroundColor: colors.primarySoft }}>
+        <Text style={{ color: colors.textSecondary, fontSize: 12, fontWeight: '700' }}>{t('earnings.net')}</Text>
+        <Text style={{ color: colors.text, fontSize: 26, fontWeight: '800', marginTop: 5 }}>
+          {data?.netEarnings == null ? t('earnings.notConfigured') : formatMoney(data.netEarnings)}
+        </Text>
+        <Text style={{ color: colors.textSecondary, fontSize: 12, marginTop: 4 }}>{t('earnings.pendingPayout')}: {data?.pendingPayout == null ? t('earnings.notConfigured') : formatMoney(data.pendingPayout)}</Text>
+      </Card>
 
       <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginVertical: 12 }}>
         <View style={styles.chips}>
@@ -184,7 +200,7 @@ export function EarningsScreen() {
       {error ? <Text style={{ color: colors.danger, fontWeight: '600', marginBottom: 8 }}>{error}</Text> : null}
 
       <View style={styles.grid}>
-        {summary.map((row) => (
+        {summary.filter((row) => row.label !== t('earnings.net') && row.label !== t('earnings.pendingPayout')).map((row) => (
           <View
             key={row.label}
             style={[styles.metric, shadows.card, { backgroundColor: colors.surface }]}
@@ -229,6 +245,86 @@ export function EarningsScreen() {
             </Text>
             <Text style={{ marginTop: 4, color: colors.textSecondary, fontSize: 12 }}>
               Fee status: {row.paymentStatus.replace(/_/g, ' ')} · COD {formatMoney(row.codCollected)}
+            </Text>
+          </Card>
+        ))
+      )}
+
+      <Text style={[typography.subtitle, { color: colors.textSecondary, marginTop: 16, marginBottom: 8 }]}>
+        Earnings ledger
+      </Text>
+      {ledgerError ? (
+        <Text style={{ color: colors.danger, fontWeight: '600', marginBottom: 8 }}>{ledgerError}</Text>
+      ) : null}
+      {ledger ? (
+        <View style={[styles.grid, { marginBottom: 10 }]}>
+          {[
+            { label: 'Pending', value: formatMoney(ledger.balance.pending) },
+            { label: 'Approved', value: formatMoney(ledger.balance.approved) },
+            { label: 'Payable', value: formatMoney(ledger.balance.payable) },
+            { label: 'Paid', value: formatMoney(ledger.balance.paid) },
+          ].map((item) => (
+            <View key={item.label} style={[styles.metric, shadows.card, { backgroundColor: colors.surface }]}>
+              <Text style={{ color: colors.textSecondary, fontSize: 11, fontWeight: '700' }}>{item.label}</Text>
+              <Text style={{ marginTop: 6, fontSize: 15, fontWeight: '800', color: colors.text }}>{item.value}</Text>
+            </View>
+          ))}
+        </View>
+      ) : null}
+      {!ledger ? (
+        <Card style={{ backgroundColor: colors.surface }}>
+          <Text style={{ color: colors.textSecondary }}>Loading earnings ledger…</Text>
+        </Card>
+      ) : ledger.entries.length === 0 ? (
+        <Card style={{ backgroundColor: colors.surface }}>
+          <Text style={{ color: colors.textSecondary }}>No ledger entries recorded yet.</Text>
+        </Card>
+      ) : (
+        ledger.entries.map((entry) => (
+          <Card key={entry.id} style={{ marginBottom: 8, backgroundColor: colors.surface }}>
+            <View style={styles.rowTop}>
+              <Text style={{ fontWeight: '800', color: colors.text }}>
+                {entry.source.replace(/_/g, ' ')}
+              </Text>
+              <Text style={{ fontWeight: '800', color: colors.primary }}>{formatMoney(entry.netAmount)}</Text>
+            </View>
+            <Text style={{ marginTop: 4, color: colors.textSecondary, fontSize: 12 }}>
+              Status: {entry.status.toUpperCase()} · {new Date(entry.createdAt).toLocaleString()}
+            </Text>
+            {entry.note ? (
+              <Text style={{ marginTop: 4, color: colors.textSecondary, fontSize: 12 }}>{entry.note}</Text>
+            ) : null}
+          </Card>
+        ))
+      )}
+
+      <Text style={[typography.subtitle, { color: colors.textSecondary, marginTop: 16, marginBottom: 8 }]}>
+        Payout history
+      </Text>
+      {!ledger ? (
+        <Card style={{ backgroundColor: colors.surface }}>
+          <Text style={{ color: colors.textSecondary }}>Loading payout history…</Text>
+        </Card>
+      ) : ledger.payouts.length === 0 ? (
+        <Card style={{ backgroundColor: colors.surface }}>
+          <Text style={{ color: colors.textSecondary }}>No payouts created yet.</Text>
+        </Card>
+      ) : (
+        ledger.payouts.map((payout) => (
+          <Card key={payout.id} style={{ marginBottom: 8, backgroundColor: colors.surface }}>
+            <View style={styles.rowTop}>
+              <Text style={{ fontWeight: '800', color: colors.text }}>
+                {payout.status.toUpperCase()}
+              </Text>
+              <Text style={{ fontWeight: '800', color: colors.primary }}>{formatMoney(payout.amount)}</Text>
+            </View>
+            <Text style={{ marginTop: 4, color: colors.textSecondary, fontSize: 12 }}>
+              {payout.method || 'Method pending'}
+              {payout.reference ? ` · Ref: ${payout.reference}` : ''}
+            </Text>
+            <Text style={{ marginTop: 4, color: colors.textSecondary, fontSize: 12 }}>
+              Created: {new Date(payout.createdAt).toLocaleString()}
+              {payout.paidAt ? ` · Paid: ${new Date(payout.paidAt).toLocaleString()}` : ''}
             </Text>
           </Card>
         ))

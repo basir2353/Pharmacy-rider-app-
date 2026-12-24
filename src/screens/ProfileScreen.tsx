@@ -5,10 +5,10 @@ import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Icon, type FaName } from '../components/Icon';
-import { Avatar, Card, ConfirmDialog, OnlineToggle, PrimaryButton } from '../components/ui';
+import { Avatar, Card, ConfirmDialog, PrimaryButton } from '../components/ui';
 import { useAuth } from '../context/AuthContext';
 import { useI18n } from '../context/I18nContext';
-import { useOnline, type AvailabilityMode } from '../context/OnlineContext';
+import { useOnline } from '../context/OnlineContext';
 import { useTheme } from '../context/ThemeContext';
 import { resolveMediaUrl, setRiderAvailability } from '../lib/api';
 import { getPushSetupStatus } from '../lib/pushNotifications';
@@ -27,14 +27,11 @@ export function ProfileScreen() {
   const { rider, user, refreshProfile, signOut } = useAuth();
   const { t, language, setLanguage } = useI18n();
   const { colors, themeMode, setThemeMode, isDark } = useTheme();
-  const { online, mode, setMode, setOnline } = useOnline();
+  const { online, mode } = useOnline();
   const [msg, setMsg] = useState('');
   const [busy, setBusy] = useState(false);
   const [logoutOpen, setLogoutOpen] = useState(false);
   const [loggingOut, setLoggingOut] = useState(false);
-  const [offlineOpen, setOfflineOpen] = useState(false);
-  const [breakOpen, setBreakOpen] = useState(false);
-  const [pendingMode, setPendingMode] = useState<AvailabilityMode | null>(null);
   const [gps, setGps] = useState<GpsSnapshot>(getGpsSnapshot());
   const pushStatus = getPushSetupStatus();
   const photo = resolveMediaUrl(rider?.profilePhoto);
@@ -83,20 +80,6 @@ export function ProfileScreen() {
     }
   };
 
-  const requestMode = (next: AvailabilityMode) => {
-    if (next === 'offline' && mode !== 'offline') {
-      setPendingMode('offline');
-      setOfflineOpen(true);
-      return;
-    }
-    if (next === 'break' && mode !== 'break') {
-      setPendingMode('break');
-      setBreakOpen(true);
-      return;
-    }
-    setMode(next);
-  };
-
   return (
     <ScrollView
       style={{ flex: 1, backgroundColor: colors.background }}
@@ -127,18 +110,6 @@ export function ProfileScreen() {
           </Text>
         </View>
       </Card>
-
-      <OnlineToggle
-        online={online}
-        onChange={setOnline}
-        mode={mode}
-        onModePress={requestMode}
-        labels={{
-          online: t('availability.online'),
-          offline: t('availability.offline'),
-          break: t('availability.break'),
-        }}
-      />
 
       <Card style={[styles.block, { backgroundColor: colors.surface, marginTop: spacing.md }]}>
         <Row colors={colors} label="Phone" value={rider?.phone || '—'} />
@@ -202,48 +173,6 @@ export function ProfileScreen() {
           icon="user"
           label={t('profile.edit')}
           onPress={() => navigation.navigate('EditProfile')}
-        />
-        <MenuRow
-          colors={colors}
-          icon="business-time"
-          label="Duty shift"
-          onPress={() => navigation.navigate('Shift')}
-        />
-        <MenuRow
-          colors={colors}
-          icon="route"
-          label="Smart route"
-          onPress={() => navigation.navigate('RouteOptimize')}
-        />
-        <MenuRow
-          colors={colors}
-          icon="clock"
-          label={t('profile.history')}
-          onPress={() => navigation.navigate('DeliveryHistory')}
-        />
-        <MenuRow
-          colors={colors}
-          icon="coins"
-          label={t('profile.cod')}
-          onPress={() => navigation.navigate('CodCash')}
-        />
-        <MenuRow
-          colors={colors}
-          icon="chart-bar"
-          label={t('profile.dailySummary')}
-          onPress={() => navigation.navigate('DailySummary')}
-        />
-        <MenuRow
-          colors={colors}
-          icon="bell"
-          label={t('profile.notifications')}
-          onPress={() => navigation.navigate('Notifications')}
-        />
-        <MenuRow
-          colors={colors}
-          icon="life-ring"
-          label={t('profile.support')}
-          onPress={() => navigation.navigate('Support')}
         />
         {storePhone ? (
           <MenuRow
@@ -321,38 +250,6 @@ export function ProfileScreen() {
           if (!loggingOut) setLogoutOpen(false);
         }}
         onConfirm={() => void confirmLogout()}
-      />
-      <ConfirmDialog
-        visible={offlineOpen}
-        title={t('home.goOfflineTitle')}
-        message={t('home.goOfflineBody')}
-        confirmLabel={t('home.goOfflineConfirm')}
-        cancelLabel={t('home.stayOnline')}
-        onCancel={() => {
-          setOfflineOpen(false);
-          setPendingMode(null);
-        }}
-        onConfirm={() => {
-          setOfflineOpen(false);
-          setMode(pendingMode || 'offline');
-          setPendingMode(null);
-        }}
-      />
-      <ConfirmDialog
-        visible={breakOpen}
-        title={t('availability.onBreakTitle')}
-        message={t('availability.onBreakBody')}
-        confirmLabel={t('availability.break')}
-        cancelLabel={t('profile.cancel')}
-        onCancel={() => {
-          setBreakOpen(false);
-          setPendingMode(null);
-        }}
-        onConfirm={() => {
-          setBreakOpen(false);
-          setMode(pendingMode || 'break');
-          setPendingMode(null);
-        }}
       />
     </ScrollView>
   );
