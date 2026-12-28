@@ -19,6 +19,8 @@ import { setOffline } from './netStatus';
 
 export { formatLoginErrorMessage as formatLoginError };
 
+export { formatLoginErrorMessage as formatLoginError };
+
 export let API_BASE: string = getApiCandidates()[0] || 'http://127.0.0.1:4000';
 
 let token = '';

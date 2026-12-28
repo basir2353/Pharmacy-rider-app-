@@ -252,6 +252,23 @@ const styles = StyleSheet.create({
     paddingHorizontal: 12,
     paddingVertical: 7,
   },
+  hubIntro: {
+    paddingHorizontal: spacing.xl,
+    fontSize: 12,
+    lineHeight: 17,
+    marginBottom: spacing.sm,
+  },
+  filterRow: {
+    paddingHorizontal: spacing.xl,
+    gap: 8,
+    paddingBottom: spacing.sm,
+  },
+  filterChip: {
+    borderWidth: 1,
+    borderRadius: radii.pill,
+    paddingHorizontal: 12,
+    paddingVertical: 7,
+  },
   card: {
     borderRadius: radii.lg,
     padding: spacing.lg,
