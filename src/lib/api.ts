@@ -14,6 +14,7 @@ import type {
   RiderProfile,
 } from '../types';
 import { formatLoginError as formatLoginErrorMessage } from './loginErrors';
+import { loadRiderApplyStoresWithFallback } from './riderApplyStores';
 import { withNextAction } from './orderStatus';
 
 export { formatLoginErrorMessage as formatLoginError };
@@ -222,18 +223,9 @@ export async function loginRider(identifier: string, password: string, persist =
 
 /** Preferred pharmacies for rider registration (preference only). */
 export async function loadRiderApplyStores() {
-  try {
-    const payload = (await request('/auth/rider/apply-stores')) as { stores: PharmacyOption[] };
-    return payload.stores || [];
-  } catch (error) {
-    const apiError = error as ApiError;
-    // Older backends only expose /auth/rider/stores
-    if (apiError?.status === 404) {
-      const fallback = (await request('/auth/rider/stores')) as { stores: PharmacyOption[] };
-      return fallback.stores || [];
-    }
-    throw error;
-  }
+  return loadRiderApplyStoresWithFallback(async (path) => {
+    return (await request(path)) as { stores: PharmacyOption[] };
+  });
 }
 
 /** @deprecated Use loadRiderApplyStores */

@@ -9,7 +9,7 @@
     "lint": "eslint .",
     "start": "react-native start --config metro.debug.config.js",
     "test": "jest",
-    "test:unit": "npx --yes tsx --test src/lib/orderStatus.test.ts src/lib/pickupVerify.test.ts src/lib/formatLoginError.test.ts src/lib/routeDeviation.test.ts src/lib/signatureCapture.test.ts",
+    "test:unit": "npx --yes tsx --test src/lib/orderStatus.test.ts src/lib/pickupVerify.test.ts src/lib/formatLoginError.test.ts src/lib/riderApplyStores.test.ts src/lib/routeDeviation.test.ts src/lib/signatureCapture.test.ts",
     "typecheck": "tsc --noEmit",
     "postinstall": "node scripts/apply-image-picker-fix.js && node scripts/apply-blob-util-fix.js"
   },

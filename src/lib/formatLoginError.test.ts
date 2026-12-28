@@ -8,8 +8,15 @@ function err(message: string, code?: string): Error & { code?: string; status?: 
 }
 
 test('maps rider auth failures to exact operator-facing messages', () => {
-  assert.equal(formatLoginError(err('No account found', 'USER_NOT_FOUND')), 'Account not found.');
+  assert.equal(
+    formatLoginError(err('No account found', 'USER_NOT_FOUND')),
+    'Account not found on this server. Register on the live app, or ask an admin to approve an existing rider.',
+  );
   assert.equal(formatLoginError(err('bad', 'INVALID_CREDENTIALS')), 'Invalid credentials.');
+  assert.equal(
+    formatLoginError(err('No account found. Please sign up first.')),
+    'Account not found on this server. Register on the live app, or ask an admin to approve an existing rider.',
+  );
   assert.equal(formatLoginError(err('wait', 'RIDER_PENDING')), 'Application pending approval.');
   assert.equal(formatLoginError(err('Application rejected.', 'RIDER_REJECTED')), 'Application rejected.');
   assert.equal(formatLoginError(err('off', 'RIDER_INACTIVE')), 'Account inactive.');
