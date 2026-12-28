@@ -15,6 +15,8 @@ import { Card, PrimaryButton } from '../components/ui';
 import { useAuth } from '../context/AuthContext';
 import { useI18n } from '../context/I18nContext';
 import { useTheme } from '../context/ThemeContext';
+import { Icon, type FaName } from '../components/Icon';
+import { EMERALD, FadeIn, GOLD, GoldButton, PageHeader } from '../components/premium';
 import { sendRiderSupport } from '../lib/api';
 import { radii, spacing, typography } from '../theme';
 
@@ -48,88 +50,61 @@ export function SupportScreen() {
     }
   };
 
+  const card = [styles.card, { backgroundColor: colors.surface }];
+  const input = [styles.input, { color: colors.text, borderColor: colors.border, backgroundColor: colors.background }];
+
   return (
-    <ScrollView
-      style={{ flex: 1, backgroundColor: colors.background }}
-      contentContainerStyle={{
-        paddingTop: insets.top + 8,
-        paddingBottom: 40,
-        paddingHorizontal: spacing.xl,
-      }}
-      keyboardShouldPersistTaps="handled"
-    >
-      <View style={styles.header}>
-        <Pressable onPress={() => navigation.goBack()} hitSlop={8}>
-          <Text style={{ color: colors.primary, fontWeight: '700' }}>←</Text>
-        </Pressable>
-        <Text style={[typography.title, { color: colors.text, flex: 1, textAlign: 'center' }]}>
-          {t('support.title')}
-        </Text>
-        <View style={{ width: 20 }} />
+    <ScrollView style={{ flex: 1, backgroundColor: colors.background }} contentContainerStyle={{ paddingBottom: 40 }} keyboardShouldPersistTaps="handled">
+      <PageHeader title={t('support.title')} onBack={() => navigation.goBack()}>
+        <Text style={styles.sub}>{t('support.subtitle')}</Text>
+      </PageHeader>
+
+      <View style={styles.body}>
+        {storePhone ? (
+          <Pressable style={[...card, styles.call]} onPress={() => void Linking.openURL(`tel:${storePhone.replace(/\s+/g, '')}`)}>
+            <View style={styles.callIcon}>
+              <Icon name={'phone' as FaName} size="lg" color={GOLD} />
+            </View>
+            <View style={{ flex: 1 }}>
+              <Text style={{ color: colors.text, fontWeight: '800' }}>{t('profile.callPharmacy')}</Text>
+              <Text style={{ color: colors.textSecondary, fontSize: 12, marginTop: 3 }}>{storePhone}</Text>
+            </View>
+          </Pressable>
+        ) : null}
+
+        <FadeIn>
+          <View style={card}>
+            <Text style={[styles.label, { color: colors.textSecondary }]}>{t('support.subject')}</Text>
+            <View style={styles.chips}>
+              {['Assignment issue', 'COD issue', 'App issue', 'Other'].map((topic) => (
+                <Pressable key={topic} onPress={() => setSubject(topic)} style={[styles.chip, { borderColor: colors.border }, subject === topic && styles.chipOn]}>
+                  <Text style={{ fontSize: 12, fontWeight: '700', color: subject === topic ? GOLD : colors.textSecondary }}>{topic}</Text>
+                </Pressable>
+              ))}
+            </View>
+            <TextInput value={subject} onChangeText={setSubject} placeholder={t('support.subject')} placeholderTextColor={colors.textMuted} style={input} />
+            <Text style={[styles.label, { color: colors.textSecondary }]}>{t('support.message')}</Text>
+            <TextInput value={message} onChangeText={setMessage} placeholder="Describe what you need help with" placeholderTextColor={colors.textMuted} multiline style={[...input, styles.area]} />
+            {error ? <Text style={{ color: colors.danger, marginBottom: 10, fontWeight: '700' }}>{error}</Text> : null}
+            {ok ? <Text style={{ color: colors.primary, marginBottom: 10, fontWeight: '700' }}>{ok}</Text> : null}
+            <GoldButton label={t('support.send')} loading={busy} disabled={subject.trim().length < 3 || message.trim().length < 5} onPress={() => void submit()} />
+          </View>
+        </FadeIn>
       </View>
-      <Text style={{ color: colors.textSecondary, marginBottom: 16, lineHeight: 20 }}>
-        {t('support.subtitle')}
-      </Text>
-
-      {storePhone ? (
-        <PrimaryButton
-          label={t('profile.callPharmacy')}
-          onPress={() => void Linking.openURL(`tel:${storePhone.replace(/\s+/g, '')}`)}
-          style={{ marginBottom: 12 }}
-        />
-      ) : null}
-
-      <Card style={{ backgroundColor: colors.surface, gap: 8 }}>
-        <Text style={{ color: colors.textMuted, fontWeight: '700', fontSize: 12 }}>
-          {t('support.subject')}
-        </Text>
-        <TextInput
-          value={subject}
-          onChangeText={setSubject}
-          placeholder="Assignment / COD / app issue"
-          placeholderTextColor={colors.textMuted}
-          style={[
-            styles.input,
-            { color: colors.text, borderColor: colors.border, backgroundColor: colors.background },
-          ]}
-        />
-        <Text style={{ color: colors.textMuted, fontWeight: '700', fontSize: 12, marginTop: 8 }}>
-          {t('support.message')}
-        </Text>
-        <TextInput
-          value={message}
-          onChangeText={setMessage}
-          placeholder="Describe what you need help with"
-          placeholderTextColor={colors.textMuted}
-          multiline
-          style={[
-            styles.input,
-            styles.area,
-            { color: colors.text, borderColor: colors.border, backgroundColor: colors.background },
-          ]}
-        />
-        {error ? <Text style={{ color: colors.danger }}>{error}</Text> : null}
-        {ok ? <Text style={{ color: colors.primary, fontWeight: '700' }}>{ok}</Text> : null}
-        <PrimaryButton
-          label={t('support.send')}
-          loading={busy}
-          disabled={subject.trim().length < 3 || message.trim().length < 5}
-          onPress={() => void submit()}
-          style={{ marginTop: 8 }}
-        />
-      </Card>
     </ScrollView>
   );
 }
 
 const styles = StyleSheet.create({
-  header: { flexDirection: 'row', alignItems: 'center', marginBottom: 8, gap: 8 },
-  input: {
-    borderWidth: 1,
-    borderRadius: radii.md,
-    paddingHorizontal: 12,
-    paddingVertical: 12,
-    fontSize: 15,
-  },
-  area: { minHeight: 120, textAlignVertical: 'top' },
+  sub: { marginTop: 12, color: '#F7EFD9', fontSize: 13, lineHeight: 19 },
+  body: { padding: 16, gap: 12 },
+  card: { padding: 16, borderRadius: 20, elevation: 3 },
+  call: { flexDirection: 'row', alignItems: 'center', gap: 14 },
+  callIcon: { width: 48, height: 48, borderRadius: 24, alignItems: 'center', justifyContent: 'center', backgroundColor: EMERALD },
+  label: { fontSize: 12, fontWeight: '800', marginBottom: 8 },
+  chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginBottom: 12 },
+  chip: { paddingHorizontal: 12, paddingVertical: 8, borderRadius: 999, borderWidth: 1.5 },
+  chipOn: { backgroundColor: EMERALD, borderColor: EMERALD },
+  input: { borderWidth: 1.5, borderRadius: 14, paddingHorizontal: 14, paddingVertical: 12, fontSize: 15, marginBottom: 14 },
+  area: { minHeight: 130, textAlignVertical: 'top' },
 });

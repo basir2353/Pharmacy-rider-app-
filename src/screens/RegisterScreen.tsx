@@ -12,7 +12,9 @@ import { launchImageLibrary } from 'react-native-image-picker';
 import { NativeStackScreenProps } from '@react-navigation/native-stack';
 
 import { Icon } from '../components/Icon';
-import { PrimaryButton } from '../components/ui';
+import { Badge, EMERALD, GOLD, GoldButton, Orbs, PInput } from '../components/premium';
+import { Animated, StatusBar } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useI18n } from '../context/I18nContext';
 import { useTheme } from '../context/ThemeContext';
 import { loadRiderApplyStores, registerRider } from '../lib/api';
@@ -138,230 +140,172 @@ export function RegisterScreen({ navigation }: Props) {
     }
   };
 
-  const fields = [
-    [t('register.fullName'), name, setName, false],
-    [t('register.email'), email, setEmail, false],
-    [t('register.password'), password, setPassword, true],
-    [t('register.phone'), phone, setPhone, false],
-    [t('register.vehicle'), vehicle, setVehicle, false],
-  ] as const;
+  const insets = useSafeAreaInsets();
+  const done = [name.trim(), email.trim(), password.length >= 6, phone.trim(), vehicle, storeId, idDoc, licenseDoc].filter(Boolean).length;
+  const percent = Math.round((done / 8) * 100);
+  const anim = React.useRef([0, 1, 2].map(() => new Animated.Value(0))).current;
+  const bar = React.useRef(new Animated.Value(0)).current;
+
+  useEffect(() => {
+    Animated.stagger(160, anim.map((v) => Animated.timing(v, { toValue: 1, duration: 500, useNativeDriver: true }))).start();
+  }, [anim]);
+  useEffect(() => {
+    Animated.timing(bar, { toValue: percent, duration: 350, useNativeDriver: false }).start();
+  }, [bar, percent]);
+
+  const enter = (i: number) => ({
+    opacity: anim[i],
+    transform: [{ translateY: anim[i].interpolate({ inputRange: [0, 1], outputRange: [30, 0] }) }],
+  });
+
+  const heading = (step: string, text: string) => (
+    <View style={styles.heading}>
+      <View style={styles.step}><Text style={styles.stepText}>{step}</Text></View>
+      <Text style={styles.headingText}>{text}</Text>
+    </View>
+  );
+
+  const docTile = (kind: 'id' | 'license', doc: DocAsset, save: (d: DocAsset) => void, label: string) => (
+    <Pressable
+      style={[styles.tile, doc && styles.tileOn]}
+      onPress={() =>
+        void pickDoc(kind)
+          .then((d) => d && save(d))
+          .catch((err) => setError(err instanceof Error ? err.message : t('common.error')))
+      }
+    >
+      <Icon name={doc ? 'check-circle' : kind === 'id' ? 'id-card' : 'file-image'} size="hero" color={doc ? colors.primary : GOLD} />
+      <Text style={styles.tileText}>{label}</Text>
+      <Text style={styles.storeMeta} numberOfLines={1}>{doc ? doc.name : 'Tap to upload'}</Text>
+    </Pressable>
+  );
 
   return (
-    <ScrollView contentContainerStyle={styles.screen} keyboardShouldPersistTaps="handled">
-      <Text style={styles.title}>{t('register.title')}</Text>
-      <Text style={styles.sub}>{t('register.sub')}</Text>
-
-      {fields.map(([label, value, setter, secure]) => (
-        <View key={label} style={{ marginBottom: 10 }}>
-          <Text style={styles.label}>{label}</Text>
-          <TextInput
-            style={styles.input}
-            secureTextEntry={secure}
-            autoCapitalize="none"
-            placeholderTextColor={colors.textMuted}
-            value={value}
-            onChangeText={setter}
-          />
+    <ScrollView style={styles.page} contentContainerStyle={{ paddingBottom: insets.bottom + 28 }} keyboardShouldPersistTaps="handled">
+      <StatusBar barStyle="light-content" />
+      <View style={[styles.header, { paddingTop: insets.top + 18 }]}>
+        <Orbs />
+        <Badge size={72} />
+        <Text style={styles.title}>{t('register.title')}</Text>
+        <Text style={styles.sub}>{t('register.sub')}</Text>
+        <View style={styles.track}>
+          <Animated.View style={[styles.fill, { width: bar.interpolate({ inputRange: [0, 100], outputRange: ['0%', '100%'] }) }]} />
         </View>
-      ))}
+        <Text style={styles.percent}>{percent}% complete</Text>
+      </View>
 
-      <Text style={styles.label}>{t('register.pharmacy')}</Text>
-      <Text style={styles.hint}>
-        Preference only — an admin assigns your working pharmacy after approval.
-      </Text>
+      <Animated.View style={[styles.card, styles.first, enter(0)]}>
+        {heading('1', 'Personal details')}
+        <PInput icon="user" placeholder={t('register.fullName')} autoCapitalize="words" value={name} onChangeText={setName} />
+        <PInput icon="envelope" placeholder={t('register.email')} autoCapitalize="none" keyboardType="email-address" value={email} onChangeText={setEmail} />
+        <PInput icon="lock" placeholder={t('register.password')} autoCapitalize="none" secureTextEntry value={password} onChangeText={setPassword} />
+        <PInput icon="phone" placeholder={t('register.phone')} keyboardType="phone-pad" value={phone} onChangeText={setPhone} />
+      </Animated.View>
 
-      {storesLoading ? (
-        <View style={styles.storeState}>
+      <Animated.View style={[styles.card, enter(1)]}>
+        {heading('2', 'Vehicle and pharmacy')}
+        <View style={styles.chips}>
+          {['Bike', 'Rickshaw', 'Car'].map((v) => (
+            <Pressable key={v} onPress={() => setVehicle(v)} style={[styles.chip, vehicle === v && styles.chipOn]}>
+              <Text style={[styles.chipText, vehicle === v && styles.chipTextOn]}>{v}</Text>
+            </Pressable>
+          ))}
+        </View>
+        <Text style={styles.label}>{t('register.pharmacy')}</Text>
+        <Text style={styles.hint}>Preference only. An admin assigns your working pharmacy after approval.</Text>
+        {storesLoading ? (
           <ActivityIndicator color={colors.primary} />
-          <Text style={styles.storeStateText}>Loading pharmacies…</Text>
-        </View>
-      ) : storesError && !stores.length ? (
-        <View style={styles.storeState}>
-          <Text style={styles.error}>{storesError}</Text>
-          <Pressable onPress={() => void refreshStores()} style={styles.retryBtn}>
-            <Text style={styles.retryText}>Retry</Text>
-          </Pressable>
-        </View>
-      ) : (
-        <>
-          <Pressable
-            style={[styles.dropdown, pickerOpen && styles.dropdownOpen]}
-            onPress={() => setPickerOpen((open) => !open)}
-          >
-            <View style={{ flex: 1 }}>
-              <Text style={styles.dropdownValue}>
-                {selectedStore
-                  ? selectedStore.name
-                  : 'Select preferred pharmacy'}
-              </Text>
-              {selectedStore?.address || selectedStore?.city ? (
-                <Text style={styles.storeMeta}>
-                  {[selectedStore.city, selectedStore.address].filter(Boolean).join(' · ')}
-                </Text>
-              ) : null}
-            </View>
-            <Icon
-              name={pickerOpen ? 'chevron-up' : 'chevron-down'}
-              size="md"
-              color={colors.textMuted}
-            />
-          </Pressable>
-
-          {pickerOpen ? (
-            <View style={styles.dropdownList}>
-              {stores.map((store) => {
-                const selected = store.id === storeId;
-                return (
+        ) : storesError && !stores.length ? (
+          <View>
+            <Text style={styles.error}>{storesError}</Text>
+            <Pressable onPress={() => void refreshStores()}>
+              <Text style={styles.link}>Retry</Text>
+            </Pressable>
+          </View>
+        ) : (
+          <>
+            <Pressable style={[styles.store, styles.dropdown, pickerOpen && styles.storeOn]} onPress={() => setPickerOpen((o) => !o)}>
+              <View style={{ flex: 1 }}>
+                <Text style={styles.storeText}>{selectedStore ? selectedStore.name : 'Select preferred pharmacy'}</Text>
+                {selectedStore?.city ? <Text style={styles.storeMeta}>{selectedStore.city}</Text> : null}
+              </View>
+              <Icon name={pickerOpen ? 'chevron-up' : 'chevron-down'} size="md" color={colors.textMuted} />
+            </Pressable>
+            {pickerOpen
+              ? stores.map((store) => (
                   <Pressable
                     key={store.id}
-                    onPress={() => {
-                      setStoreId(store.id);
-                      setPickerOpen(false);
-                    }}
-                    style={[styles.store, selected && styles.storeOn]}
+                    onPress={() => { setStoreId(store.id); setPickerOpen(false); }}
+                    style={[styles.store, store.id === storeId && styles.storeOn]}
                   >
                     <Text style={styles.storeText}>{store.name}</Text>
-                    {store.city || store.address ? (
-                      <Text style={styles.storeMeta}>
-                        {[store.city, store.address].filter(Boolean).join(' · ')}
-                      </Text>
-                    ) : null}
+                    <Text style={styles.storeMeta}>{[store.city, store.address].filter(Boolean).join(' | ')}</Text>
                   </Pressable>
-                );
-              })}
-            </View>
-          ) : null}
-        </>
-      )}
+                ))
+              : null}
+          </>
+        )}
+      </Animated.View>
 
-      <Pressable
-        style={styles.docBtn}
-        onPress={() =>
-          void pickDoc('id')
-            .then((doc) => doc && setIdDoc(doc))
-            .catch((err) => setError(err instanceof Error ? err.message : t('common.error')))
-        }
-      >
-        <View style={styles.docRow}>
-          <Icon
-            name={idDoc ? 'check-circle' : 'id-card'}
-            size="md"
-            color={idDoc ? colors.primary : colors.textMuted}
-          />
-          <Text style={styles.docText}>
-            {idDoc ? `ID: ${idDoc.name}` : t('register.uploadId')}
-          </Text>
+      <Animated.View style={[styles.card, enter(2)]}>
+        {heading('3', 'Documents')}
+        <View style={styles.tiles}>
+          {docTile('id', idDoc, setIdDoc, 'ID card')}
+          {docTile('license', licenseDoc, setLicenseDoc, 'License')}
         </View>
-      </Pressable>
-      <Pressable
-        style={styles.docBtn}
-        onPress={() =>
-          void pickDoc('license')
-            .then((doc) => doc && setLicenseDoc(doc))
-            .catch((err) => setError(err instanceof Error ? err.message : t('common.error')))
-        }
-      >
-        <View style={styles.docRow}>
-          <Icon
-            name={licenseDoc ? 'check-circle' : 'file-image'}
-            size="md"
-            color={licenseDoc ? colors.primary : colors.textMuted}
-          />
-          <Text style={styles.docText}>
-            {licenseDoc ? `License: ${licenseDoc.name}` : t('register.uploadLicense')}
-          </Text>
-        </View>
-      </Pressable>
+      </Animated.View>
 
-      {error ? <Text style={styles.error}>{error}</Text> : null}
-      {message ? <Text style={styles.ok}>{message}</Text> : null}
-
-      <PrimaryButton
-        label={loading ? t('register.submitting') : t('register.submit')}
-        loading={loading}
-        disabled={storesLoading || (!stores.length && !message)}
-        onPress={() => void onSubmit()}
-        style={{ marginTop: 12 }}
-      />
-      <Pressable onPress={() => navigation.goBack()} style={{ marginTop: 14 }}>
-        <Text style={styles.link}>{t('register.backSignIn')}</Text>
-      </Pressable>
+      <View style={styles.actions}>
+        {error ? <Text style={styles.error}>{error}</Text> : null}
+        {message ? <Text style={styles.ok}>{message}</Text> : null}
+        <GoldButton
+          label={loading ? t('register.submitting') : t('register.submit')}
+          loading={loading}
+          disabled={storesLoading || (!stores.length && !message)}
+          onPress={() => void onSubmit()}
+        />
+        <Pressable onPress={() => navigation.goBack()} style={{ marginTop: 18 }}>
+          <Text style={styles.link}>{t('register.backSignIn')}</Text>
+        </Pressable>
+      </View>
     </ScrollView>
   );
 }
 
 function createStyles(colors: AppColors) {
   return StyleSheet.create({
-    screen: { padding: spacing.xl, backgroundColor: colors.background, flexGrow: 1 },
-    title: { fontSize: 24, fontWeight: '800', color: colors.text },
-    sub: { color: colors.textSecondary, marginVertical: 10, lineHeight: 20 },
-    label: { fontWeight: '700', color: colors.textSecondary, marginBottom: 4, fontSize: 12 },
-    hint: { color: colors.textMuted, fontSize: 12, marginBottom: 8, lineHeight: 16 },
-    input: {
-      backgroundColor: colors.surface,
-      borderWidth: 1,
-      borderColor: colors.border,
-      borderRadius: radii.md,
-      paddingHorizontal: 12,
-      paddingVertical: 12,
-      color: colors.text,
-    },
-    dropdown: {
-      backgroundColor: colors.surface,
-      borderWidth: 1,
-      borderColor: colors.border,
-      borderRadius: radii.md,
-      paddingHorizontal: 12,
-      paddingVertical: 12,
-      flexDirection: 'row',
-      alignItems: 'center',
-      gap: 10,
-      marginBottom: 8,
-    },
-    dropdownOpen: { borderColor: colors.primary },
-    dropdownValue: { fontWeight: '700', color: colors.text },
-    dropdownList: { marginBottom: 8 },
-    store: {
-      backgroundColor: colors.surface,
-      borderWidth: 1,
-      borderColor: colors.border,
-      borderRadius: radii.md,
-      padding: 12,
-      marginBottom: 8,
-    },
+    page: { flex: 1, backgroundColor: colors.background },
+    header: { alignItems: 'center', paddingHorizontal: 24, paddingBottom: 46, overflow: 'hidden', backgroundColor: EMERALD, borderBottomLeftRadius: 34, borderBottomRightRadius: 34 },
+    title: { marginTop: 12, fontSize: 26, fontWeight: '800', color: '#FFFFFF' },
+    sub: { marginTop: 6, color: '#F7EFD9', textAlign: 'center', lineHeight: 19, fontSize: 13 },
+    track: { alignSelf: 'stretch', height: 7, marginTop: 18, borderRadius: 4, overflow: 'hidden', backgroundColor: 'rgba(255,255,255,0.18)' },
+    fill: { height: 7, backgroundColor: GOLD },
+    percent: { marginTop: 7, color: GOLD, fontSize: 12, fontWeight: '700' },
+    card: { marginHorizontal: 16, marginBottom: 14, padding: 16, borderRadius: 22, backgroundColor: colors.surface, elevation: 4 },
+    first: { marginTop: -24 },
+    heading: { flexDirection: 'row', alignItems: 'center', gap: 10, marginBottom: 14 },
+    step: { width: 28, height: 28, borderRadius: 14, alignItems: 'center', justifyContent: 'center', backgroundColor: EMERALD },
+    stepText: { color: GOLD, fontWeight: '800' },
+    headingText: { fontSize: 16, fontWeight: '800', color: colors.text },
+    chips: { flexDirection: 'row', gap: 8, marginBottom: 16 },
+    chip: { flex: 1, alignItems: 'center', paddingVertical: 12, borderRadius: 14, borderWidth: 1.5, borderColor: colors.border },
+    chipOn: { borderColor: EMERALD, backgroundColor: EMERALD },
+    chipText: { color: colors.textSecondary, fontWeight: '700' },
+    chipTextOn: { color: GOLD },
+    label: { fontWeight: '700', color: colors.textSecondary, marginBottom: 4 },
+    hint: { color: colors.textMuted, fontSize: 12, marginBottom: 10, lineHeight: 16 },
+    store: { padding: 13, marginBottom: 8, borderRadius: 14, borderWidth: 1.5, borderColor: colors.border },
+    dropdown: { flexDirection: 'row', alignItems: 'center', gap: 10 },
     storeOn: { borderColor: colors.primary, backgroundColor: colors.primarySoft },
     storeText: { fontWeight: '700', color: colors.text },
     storeMeta: { color: colors.textMuted, marginTop: 2, fontSize: 12 },
-    storeState: {
-      borderWidth: 1,
-      borderColor: colors.border,
-      borderRadius: radii.md,
-      padding: 14,
-      backgroundColor: colors.surface,
-      marginBottom: 8,
-      gap: 8,
-      alignItems: 'flex-start',
-    },
-    storeStateText: { color: colors.textSecondary, fontWeight: '600' },
-    retryBtn: {
-      paddingHorizontal: 12,
-      paddingVertical: 8,
-      borderRadius: radii.md,
-      backgroundColor: colors.primarySoft,
-    },
-    retryText: { color: colors.primary, fontWeight: '700' },
-    docBtn: {
-      borderWidth: 1,
-      borderColor: colors.border,
-      borderRadius: radii.md,
-      padding: 12,
-      backgroundColor: colors.surface,
-      marginTop: 8,
-    },
-    docRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
-    docText: { color: colors.text, fontWeight: '600', flex: 1 },
-    error: { color: colors.danger, marginTop: 8, fontWeight: '600' },
-    ok: { color: colors.primary, marginTop: 8, fontWeight: '600' },
+    tiles: { flexDirection: 'row', gap: 10 },
+    tile: { flex: 1, alignItems: 'center', gap: 6, paddingVertical: 20, paddingHorizontal: 8, borderRadius: 16, borderWidth: 1.5, borderStyle: 'dashed', borderColor: GOLD },
+    tileOn: { borderStyle: 'solid', borderColor: colors.primary, backgroundColor: colors.primarySoft },
+    tileText: { fontWeight: '800', color: colors.text },
+    actions: { paddingHorizontal: 16, marginTop: 6 },
+    error: { color: colors.danger, marginBottom: 10, fontWeight: '600' },
+    ok: { color: colors.primary, marginBottom: 10, fontWeight: '600' },
     link: { color: colors.primary, textAlign: 'center', fontWeight: '700' },
   });
 }

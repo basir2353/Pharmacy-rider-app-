@@ -83,7 +83,7 @@ android {
     namespace "com.hera.rider"
     externalNativeBuild {
         cmake {
-            buildStagingDirectory file("E:/cxx/r")
+            buildStagingDirectory file("D:/cxx/r")
         }
     }
     defaultConfig {

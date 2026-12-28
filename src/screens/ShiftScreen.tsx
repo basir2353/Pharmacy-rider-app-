@@ -1,3 +1,5 @@
+import { Animated } from 'react-native';
+import { useNavigation } from '@react-navigation/native';
 import React, { useCallback, useEffect, useState } from 'react';
 import {
   ActivityIndicator,
@@ -12,6 +14,8 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { PrimaryButton } from '../components/ui';
 import { useTheme } from '../context/ThemeContext';
+import { Icon, type FaName } from '../components/Icon';
+import { EMERALD, GOLD, PageHeader } from '../components/premium';
 import {
   endRiderBreak,
   endRiderShift,
@@ -35,6 +39,7 @@ function formatDuration(ms: number) {
 export function ShiftScreen() {
   const insets = useSafeAreaInsets();
   const { colors } = useTheme();
+  const navigation = useNavigation();
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -94,114 +99,111 @@ export function ShiftScreen() {
 
   void tick;
 
+  const onDuty = Boolean(current) && !current?.onBreak;
+  const pulse = React.useRef(new Animated.Value(1)).current;
+  useEffect(() => {
+    if (!onDuty) { pulse.setValue(1); return undefined; }
+    const loop = Animated.loop(Animated.sequence([
+      Animated.timing(pulse, { toValue: 1.05, duration: 900, useNativeDriver: true }),
+      Animated.timing(pulse, { toValue: 1, duration: 900, useNativeDriver: true }),
+    ]));
+    loop.start();
+    return () => loop.stop();
+  }, [onDuty, pulse]);
+
+  const sec = Math.floor(liveWorked / 1000);
+  const timer = [Math.floor(sec / 3600), Math.floor((sec % 3600) / 60), sec % 60].map((n) => String(n).padStart(2, '0')).join(':');
+  const label = !current ? 'Off duty' : current.onBreak ? 'On break' : 'On shift';
+
+  const button = (text: string, icon: string, bg: string, fg: string, action: () => Promise<unknown>) => (
+    <Pressable key={text} disabled={busy} onPress={() => void run(action)} style={[styles.button, { backgroundColor: bg, opacity: busy ? 0.6 : 1 }]}>
+      <Icon name={icon as FaName} size="md" color={fg} />
+      <Text style={{ color: fg, fontWeight: '800', fontSize: 15 }}>{text}</Text>
+    </Pressable>
+  );
+  const card = [styles.card, { backgroundColor: colors.surface }];
+
   return (
     <ScrollView
-      contentContainerStyle={[styles.screen, { paddingTop: insets.top + 12, backgroundColor: colors.background }]}
+      style={{ flex: 1, backgroundColor: colors.background }}
+      contentContainerStyle={{ paddingBottom: 40 }}
       refreshControl={<RefreshControl refreshing={loading} onRefresh={() => void refresh()} />}
     >
-      <Text style={[typography.title, { color: colors.text }]}>Duty shift</Text>
-      <Text style={[styles.sub, { color: colors.textMuted }]}>
-        Start your shift to go online for assignments. Breaks pause auto-assign. State restores from the server after
-        app restart.
-      </Text>
+      <PageHeader title="Duty shift" onBack={() => navigation.goBack()}>
+        <Animated.View style={[styles.dial, { borderColor: current?.onBreak ? colors.warning : GOLD, transform: [{ scale: pulse }] }]}>
+          <Text style={styles.dialLabel}>{label.toUpperCase()}</Text>
+          <Text style={styles.timer}>{timer}</Text>
+          <Text style={styles.dialHint}>worked today</Text>
+        </Animated.View>
+      </PageHeader>
 
-      {error ? <Text style={[styles.error, { color: colors.danger }]}>{error}</Text> : null}
-
-      {loading && !status ? (
-        <ActivityIndicator color={colors.primary} />
-      ) : (
-        <View style={[styles.card, { backgroundColor: colors.surface, borderColor: colors.border }]}>
-          <Text style={[styles.label, { color: colors.textMuted }]}>Current status</Text>
-          <Text style={[styles.value, { color: colors.text }]}>
-            {!current
-              ? 'Off duty'
-              : current.onBreak
-                ? 'On break'
-                : current.status === 'active'
-                  ? 'On shift'
-                  : current.status}
-          </Text>
-          {current ? (
-            <>
-              <Text style={{ color: colors.textMuted, marginTop: 8 }}>
-                Started {new Date(current.startedAt).toLocaleString()}
-              </Text>
-              <Text style={{ color: colors.textMuted }}>Worked {formatDuration(liveWorked)}</Text>
-              <Text style={{ color: colors.textMuted }}>Breaks {formatDuration(current.totalBreakMs)}</Text>
-            </>
-          ) : null}
-
-          <View style={styles.actions}>
-            {!current ? (
-              <PrimaryButton label="Start shift" disabled={busy} onPress={() => void run(() => startRiderShift())} />
-            ) : (
-              <>
-                {current.onBreak ? (
-                  <PrimaryButton label="End break" disabled={busy} onPress={() => void run(() => endRiderBreak())} />
-                ) : (
-                  <PrimaryButton
-                    label="Start break"
-                    disabled={busy}
-                    onPress={() => void run(() => startRiderBreak())}
-                  />
-                )}
-                <PrimaryButton
-                  label="End shift"
-                  disabled={busy}
-                  onPress={() => void run(() => endRiderShift())}
-                />
-              </>
-            )}
+      <View style={styles.body}>
+        {error ? <Text style={{ color: colors.danger, fontWeight: '700' }}>{error}</Text> : null}
+        {current ? (
+          <View style={styles.statRow}>
+            {([['Started', new Date(current.startedAt).toLocaleTimeString()], ['Breaks', formatDuration(current.totalBreakMs)]] as const).map(([k, v]) => (
+              <View key={k} style={[card, { flex: 1 }]}>
+                <Text style={{ color: colors.textMuted, fontSize: 12 }}>{k}</Text>
+                <Text style={{ color: colors.text, fontSize: 17, fontWeight: '800', marginTop: 4 }}>{v}</Text>
+              </View>
+            ))}
           </View>
-        </View>
-      )}
+        ) : null}
 
-      <Text style={[styles.section, { color: colors.text }]}>Upcoming schedule</Text>
-      {(status?.upcoming || []).length === 0 ? (
-        <Text style={{ color: colors.textMuted }}>No upcoming admin schedules.</Text>
-      ) : (
-        status?.upcoming.map((row) => (
-          <Pressable
-            key={row.id}
-            style={[styles.row, { borderColor: colors.border }]}
-            disabled={busy || Boolean(current)}
-            onPress={() => void run(() => startRiderShift(row.id))}
-          >
-            <Text style={{ color: colors.text, fontWeight: '700' }}>
-              {new Date(row.startsAt).toLocaleString()} → {new Date(row.endsAt).toLocaleTimeString()}
-            </Text>
-            {row.notes ? <Text style={{ color: colors.textMuted }}>{row.notes}</Text> : null}
-            <Text style={{ color: colors.primary, marginTop: 4 }}>
-              {current ? 'Finish current shift first' : 'Tap to start this schedule'}
-            </Text>
-          </Pressable>
-        ))
-      )}
+        {!current
+          ? button('Start shift', 'play', EMERALD, GOLD, () => startRiderShift())
+          : [
+              current.onBreak
+                ? button('End break', 'play', EMERALD, GOLD, () => endRiderBreak())
+                : button('Start break', 'pause', colors.warningSoft, colors.warning, () => startRiderBreak()),
+              button('End shift', 'stop', colors.danger, '#FFFFFF', () => endRiderShift()),
+            ]}
 
-      <Text style={[styles.section, { color: colors.text }]}>Shift history</Text>
-      {history.slice(0, 12).map((row) => (
-        <View key={row.id} style={[styles.row, { borderColor: colors.border }]}>
-          <Text style={{ color: colors.text }}>
-            {new Date(row.startedAt).toLocaleString()}
-            {row.endedAt ? ` → ${new Date(row.endedAt).toLocaleTimeString()}` : ''}
-          </Text>
-          <Text style={{ color: colors.textMuted }}>
-            {row.status} · worked {formatDuration(row.workedMs)} · break {formatDuration(row.totalBreakMs)}
-          </Text>
-        </View>
-      ))}
+        <Text style={[styles.section, { color: colors.text }]}>Upcoming schedule</Text>
+        {(status?.upcoming || []).length === 0 ? (
+          <View style={card}><Text style={{ color: colors.textMuted }}>No upcoming admin schedules.</Text></View>
+        ) : (
+          status?.upcoming.map((row) => (
+            <Pressable key={row.id} style={card} disabled={busy || Boolean(current)} onPress={() => void run(() => startRiderShift(row.id))}>
+              <Text style={{ color: colors.text, fontWeight: '800' }}>
+                {new Date(row.startsAt).toLocaleString()} to {new Date(row.endsAt).toLocaleTimeString()}
+              </Text>
+              {row.notes ? <Text style={{ color: colors.textMuted }}>{row.notes}</Text> : null}
+              <Text style={{ color: colors.primary, marginTop: 4, fontSize: 12 }}>
+                {current ? 'Finish current shift first' : 'Tap to start this schedule'}
+              </Text>
+            </Pressable>
+          ))
+        )}
+
+        <Text style={[styles.section, { color: colors.text }]}>Shift history</Text>
+        {history.slice(0, 12).map((row) => (
+          <View key={row.id} style={[card, styles.history]}>
+            <View style={styles.historyBar} />
+            <View style={{ flex: 1 }}>
+              <Text style={{ color: colors.text, fontWeight: '700', fontSize: 13 }}>{new Date(row.startedAt).toLocaleString()}</Text>
+              <Text style={{ color: colors.textMuted, fontSize: 12, marginTop: 3 }}>
+                {row.status} | break {formatDuration(row.totalBreakMs)}
+              </Text>
+            </View>
+            <Text style={{ color: colors.primary, fontWeight: '800' }}>{formatDuration(row.workedMs)}</Text>
+          </View>
+        ))}
+      </View>
     </ScrollView>
   );
 }
 
 const styles = StyleSheet.create({
-  screen: { padding: spacing.lg, paddingBottom: 40, gap: 10 },
-  sub: { marginBottom: 8, lineHeight: 20 },
-  card: { borderWidth: 1, borderRadius: 14, padding: 14, gap: 4 },
-  label: { fontSize: 12, fontWeight: '700', textTransform: 'uppercase' },
-  value: { fontSize: 22, fontWeight: '800' },
-  actions: { marginTop: 12, gap: 8 },
-  section: { marginTop: 18, fontSize: 16, fontWeight: '800' },
-  row: { borderWidth: 1, borderRadius: 12, padding: 12, marginTop: 8 },
-  error: { marginBottom: 8 },
+  dial: { alignSelf: 'center', width: 200, height: 200, borderRadius: 100, borderWidth: 6, alignItems: 'center', justifyContent: 'center', marginTop: 18, backgroundColor: 'rgba(255,255,255,0.07)' },
+  dialLabel: { color: GOLD, fontSize: 12, fontWeight: '800', letterSpacing: 2 },
+  timer: { color: '#FFFFFF', fontSize: 32, fontWeight: '800', marginVertical: 4, fontVariant: ['tabular-nums'] },
+  dialHint: { color: '#D6CBA8', fontSize: 11 },
+  body: { padding: 16, gap: 12 },
+  card: { padding: 16, borderRadius: 20, elevation: 3 },
+  statRow: { flexDirection: 'row', gap: 12 },
+  button: { flexDirection: 'row', justifyContent: 'center', alignItems: 'center', gap: 10, paddingVertical: 17, borderRadius: 18 },
+  section: { fontSize: 16, fontWeight: '800', marginTop: 8 },
+  history: { flexDirection: 'row', alignItems: 'center', gap: 12 },
+  historyBar: { width: 4, alignSelf: 'stretch', borderRadius: 2, backgroundColor: GOLD },
 });

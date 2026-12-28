@@ -14,6 +14,8 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { PrimaryButton } from '../components/ui';
 import { useTheme } from '../context/ThemeContext';
+import { Icon, type FaName } from '../components/Icon';
+import { EMERALD, FadeIn, GOLD, PageHeader } from '../components/premium';
 import { optimizeRiderRoute } from '../lib/api';
 import { getGpsSnapshot, subscribeGps, type GpsSnapshot } from '../lib/riderGps';
 import { openGoogleMapsNavigation, openWazeNavigation } from '../lib/navigationLinks';
@@ -173,108 +175,112 @@ export function RouteOptimizeScreen() {
     return unsub;
   }, [monitoring, refresh]);
 
+  const stops = route?.stops ?? [];
+  const card = [styles.card, { backgroundColor: colors.surface }];
+
   return (
     <ScrollView
-      contentContainerStyle={[styles.screen, { paddingTop: insets.top + 12, backgroundColor: colors.background }]}
+      style={{ flex: 1, backgroundColor: colors.background }}
+      contentContainerStyle={{ paddingBottom: 40 }}
       refreshControl={<RefreshControl refreshing={busy} onRefresh={() => void refresh('manual')} />}
     >
-      <Text style={[typography.title, { color: colors.text }]}>Smart route</Text>
-      <Text style={[styles.sub, { color: colors.textMuted }]}>
-        Optimizes active delivery stops via backend OSRM. Not traffic-aware. After optimize, GPS is monitored for
-        meaningful deviation (drift filtered; cooldown between recalcs). Monitoring stops when the trip ends.
-      </Text>
-
-      <PrimaryButton
-        label={busy ? 'Optimizing…' : 'Optimize active deliveries'}
-        disabled={busy}
-        onPress={() => void refresh('manual')}
-      />
-
-      {error ? <Text style={{ color: colors.danger, marginTop: 10 }}>{error}</Text> : null}
-      {busy && !route ? <ActivityIndicator style={{ marginTop: 16 }} color={colors.primary} /> : null}
-
-      <View style={[styles.card, { borderColor: colors.border, backgroundColor: colors.surface, marginTop: 12 }]}>
-        <Text style={{ color: colors.text, fontWeight: '800' }}>
-          Auto-recalc: {monitoring ? 'ON' : 'OFF'}
-        </Text>
-        <Text style={{ color: colors.textMuted, marginTop: 4 }}>
-          GPS: {gpsStatus.status}
-          {gpsStatus.latitude != null
-            ? ` · ${gpsStatus.latitude.toFixed(5)}, ${gpsStatus.longitude?.toFixed(5)}`
-            : ''}
-        </Text>
-        {monitorNote ? (
-          <Text style={{ color: colors.text, marginTop: 8 }}>{monitorNote}</Text>
-        ) : null}
-        {monitoring ? (
-          <PrimaryButton
-            label="Stop monitoring"
-            disabled={busy}
-            onPress={() => {
-              setMonitoring(false);
-              setMonitorNote('Monitoring stopped.');
-            }}
-          />
-        ) : null}
-      </View>
-
-      {route ? (
-        <View style={[styles.card, { borderColor: colors.border, backgroundColor: colors.surface }]}>
-          <Text style={{ color: colors.text, fontWeight: '800' }}>
-            {route.distanceKm.toFixed(1)} km · ~{Math.round(route.durationSec / 60)} min
-          </Text>
-          <Text style={{ color: colors.textMuted, marginTop: 4 }}>
-            Provider: {route.provider}
-            {route.trafficAware ? ' · traffic-aware' : ' · no live traffic'}
-          </Text>
-          {route.warning ? (
-            <Text style={{ color: colors.danger, marginTop: 8 }}>{route.warning}</Text>
-          ) : null}
-
-          {route.stops.map((stop) => (
-            <View key={stop.orderNumber} style={[styles.stop, { borderColor: colors.border }]}>
-              <Text style={{ color: colors.text, fontWeight: '800' }}>
-                {stop.sequence}. {stop.orderNumber}
-              </Text>
-              <Text style={{ color: colors.textMuted }}>{stop.addressLine || 'Delivery stop'}</Text>
-              <View style={styles.row}>
-                <Pressable onPress={() => navigation.navigate('OrderDetail', { number: stop.orderNumber })}>
-                  <Text style={{ color: colors.primary, fontWeight: '700' }}>Open order</Text>
-                </Pressable>
-                <Pressable
-                  onPress={() =>
-                    openGoogleMapsNavigation({
-                      lat: stop.lat,
-                      lng: stop.lng,
-                      address: stop.orderNumber,
-                    })
-                  }
-                >
-                  <Text style={{ color: colors.primary, fontWeight: '700' }}>Maps</Text>
-                </Pressable>
-                <Pressable
-                  onPress={() =>
-                    openWazeNavigation({
-                      lat: stop.lat,
-                      lng: stop.lng,
-                    })
-                  }
-                >
-                  <Text style={{ color: colors.primary, fontWeight: '700' }}>Waze</Text>
-                </Pressable>
-              </View>
+      <PageHeader title="Smart route" onBack={() => navigation.goBack()}>
+        <View style={styles.stats}>
+          {([['Distance', route ? route.distanceKm.toFixed(1) + ' km' : '--'], ['Time', route ? Math.round(route.durationSec / 60) + ' min' : '--'], ['Stops', String(stops.length)]] as const).map(([k, v]) => (
+            <View key={k} style={styles.stat}>
+              <Text style={styles.statValue}>{v}</Text>
+              <Text style={styles.statLabel}>{k}</Text>
             </View>
           ))}
         </View>
-      ) : null}
+      </PageHeader>
+
+      <View style={styles.body}>
+        <Pressable disabled={busy} onPress={() => void refresh('manual')} style={[styles.cta, { opacity: busy ? 0.6 : 1 }]}>
+          {busy ? <ActivityIndicator color={EMERALD} /> : <Icon name={'route' as FaName} size="md" color={EMERALD} />}
+          <Text style={styles.ctaText}>{busy ? 'Optimizing...' : 'Optimize active deliveries'}</Text>
+        </Pressable>
+        {error ? <Text style={{ color: colors.danger, fontWeight: '700' }}>{error}</Text> : null}
+
+        <View style={card}>
+          <View style={styles.row}>
+            <View style={[styles.dot, { backgroundColor: monitoring ? colors.online : colors.textMuted }]} />
+            <Text style={{ flex: 1, color: colors.text, fontWeight: '800' }}>Auto-recalculate {monitoring ? 'ON' : 'OFF'}</Text>
+            {monitoring ? (
+              <Pressable onPress={() => { setMonitoring(false); setMonitorNote('Monitoring stopped.'); }}>
+                <Text style={{ color: colors.danger, fontWeight: '800' }}>Stop</Text>
+              </Pressable>
+            ) : null}
+          </View>
+          <Text style={[styles.muted, { color: colors.textMuted }]}>GPS: {gpsStatus.status.replace(/_/g, ' ')}</Text>
+          {monitorNote ? <Text style={[styles.muted, { color: colors.textSecondary }]}>{monitorNote}</Text> : null}
+          {route?.warning ? <Text style={[styles.muted, { color: colors.danger }]}>{route.warning}</Text> : null}
+        </View>
+
+        {stops.length === 0 ? (
+          <View style={styles.empty}>
+            <View style={[styles.emptyIcon, { backgroundColor: colors.primarySoft }]}>
+              <Icon name={'route' as FaName} size="hero" color={colors.primary} />
+            </View>
+            <Text style={{ color: colors.textSecondary, textAlign: 'center' }}>Tap optimize to plan your stops. Live traffic is not included.</Text>
+          </View>
+        ) : (
+          stops.map((stop, i) => (
+            <FadeIn key={stop.orderNumber} index={i}>
+              <View style={styles.timelineRow}>
+                <View style={styles.rail}>
+                  <View style={[styles.number, i === 0 && { backgroundColor: GOLD }]}>
+                    <Text style={[styles.numberText, i === 0 && { color: EMERALD }]}>{stop.sequence}</Text>
+                  </View>
+                  {i < stops.length - 1 ? <View style={styles.line} /> : null}
+                </View>
+                <View style={[...card, { flex: 1 }, i === 0 && styles.next]}>
+                  {i === 0 ? <Text style={styles.nextText}>NEXT STOP</Text> : null}
+                  <Text style={{ color: colors.text, fontWeight: '800' }}>{stop.orderNumber}</Text>
+                  <Text style={[styles.muted, { color: colors.textSecondary }]}>{stop.addressLine || 'Delivery stop'}</Text>
+                  <View style={styles.buttons}>
+                    <Pressable style={styles.button} onPress={() => navigation.navigate('OrderDetail', { number: stop.orderNumber })}>
+                      <Text style={styles.buttonText}>Order</Text>
+                    </Pressable>
+                    <Pressable style={styles.button} onPress={() => openGoogleMapsNavigation({ lat: stop.lat, lng: stop.lng, address: stop.orderNumber })}>
+                      <Text style={styles.buttonText}>Maps</Text>
+                    </Pressable>
+                    <Pressable style={styles.button} onPress={() => openWazeNavigation({ lat: stop.lat, lng: stop.lng })}>
+                      <Text style={styles.buttonText}>Waze</Text>
+                    </Pressable>
+                  </View>
+                </View>
+              </View>
+            </FadeIn>
+          ))
+        )}
+      </View>
     </ScrollView>
   );
 }
 
 const styles = StyleSheet.create({
-  screen: { padding: spacing.lg, paddingBottom: 40, gap: 10 },
-  sub: { lineHeight: 20, marginBottom: 8 },
-  card: { marginTop: 12, borderWidth: 1, borderRadius: 14, padding: 14 },
-  stop: { borderTopWidth: 1, marginTop: 12, paddingTop: 12, gap: 4 },
-  row: { flexDirection: 'row', gap: 16, marginTop: 8 },
+  stats: { flexDirection: 'row', gap: 8, marginTop: 18 },
+  stat: { flex: 1, alignItems: 'center', paddingVertical: 12, borderRadius: 16, backgroundColor: 'rgba(255,255,255,0.1)' },
+  statValue: { color: '#FFFFFF', fontSize: 18, fontWeight: '800' },
+  statLabel: { color: GOLD, fontSize: 11, fontWeight: '700', marginTop: 2 },
+  body: { padding: 16, gap: 12 },
+  cta: { flexDirection: 'row', justifyContent: 'center', alignItems: 'center', gap: 10, paddingVertical: 16, borderRadius: 18, backgroundColor: GOLD },
+  ctaText: { color: EMERALD, fontWeight: '800', fontSize: 15 },
+  card: { padding: 14, borderRadius: 20, elevation: 3 },
+  row: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  dot: { width: 10, height: 10, borderRadius: 5 },
+  muted: { fontSize: 12, marginTop: 5, lineHeight: 17 },
+  empty: { alignItems: 'center', gap: 14, paddingHorizontal: 30, marginTop: 30 },
+  emptyIcon: { width: 110, height: 110, borderRadius: 55, alignItems: 'center', justifyContent: 'center' },
+  timelineRow: { flexDirection: 'row', gap: 10 },
+  rail: { alignItems: 'center', width: 34 },
+  number: { width: 34, height: 34, borderRadius: 17, alignItems: 'center', justifyContent: 'center', backgroundColor: EMERALD },
+  numberText: { color: GOLD, fontWeight: '800' },
+  line: { flex: 1, width: 2, backgroundColor: GOLD, marginVertical: 4 },
+  next: { borderWidth: 2, borderColor: GOLD },
+  nextText: { color: GOLD, fontSize: 10, fontWeight: '800', letterSpacing: 1.5, marginBottom: 4 },
+  buttons: { flexDirection: 'row', gap: 8, marginTop: 12 },
+  button: { flex: 1, alignItems: 'center', paddingVertical: 10, borderRadius: 12, backgroundColor: EMERALD },
+  buttonText: { color: GOLD, fontWeight: '800', fontSize: 12 },
 });

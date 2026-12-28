@@ -14,7 +14,8 @@ import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Icon, type FaName } from '../components/Icon';
-import { Avatar, Card, ConfirmDialog, OnlineToggle } from '../components/ui';
+import { Avatar, ConfirmDialog } from '../components/ui';
+import { SosButton } from '../components/SosButton';
 import { useAuth } from '../context/AuthContext';
 import { useI18n } from '../context/I18nContext';
 import { useOnline, type AvailabilityMode } from '../context/OnlineContext';
@@ -28,7 +29,10 @@ import {
   type GpsSnapshot,
 } from '../lib/riderGps';
 import type { RiderDashboard } from '../types';
-import { radii, shadows, spacing, typography } from '../theme';
+import { shadows } from '../theme';
+import { Animated, StatusBar } from 'react-native';
+import { useIsFocused } from '@react-navigation/native';
+import { EMERALD, GOLD, Orbs } from '../components/premium';
 import type { AppStackParamList, MainTabParamList } from '../navigation/types';
 
 type HomeNav = CompositeNavigationProp<
@@ -42,7 +46,7 @@ export function HomeScreen() {
   const { rider } = useAuth();
   const { t } = useI18n();
   const { colors } = useTheme();
-  const { online, mode, setMode, setOnline } = useOnline();
+  const { online, mode, setMode } = useOnline();
   useCurrencyConfig(); // re-render money labels when admin changes currency
   const [dash, setDash] = useState<RiderDashboard | null>(null);
   const [error, setError] = useState('');
@@ -99,222 +103,164 @@ export function HomeScreen() {
     setMode(next);
   };
 
+  const focused = useIsFocused();
+  const intro = React.useRef(new Animated.Value(0)).current;
+  const pulse = React.useRef(new Animated.Value(1)).current;
+  useEffect(() => {
+    Animated.timing(intro, { toValue: 1, duration: 600, useNativeDriver: true }).start();
+    const loop = Animated.loop(
+      Animated.sequence([
+        Animated.timing(pulse, { toValue: 0.3, duration: 800, useNativeDriver: true }),
+        Animated.timing(pulse, { toValue: 1, duration: 800, useNativeDriver: true }),
+      ]),
+    );
+    loop.start();
+    return () => loop.stop();
+  }, [intro, pulse]);
+  const slide = { opacity: intro, transform: [{ translateY: intro.interpolate({ inputRange: [0, 1], outputRange: [28, 0] }) }] };
+
+  const panel = [styles.panel, shadows.card, { backgroundColor: colors.surface }];
+  const muted = { color: colors.textSecondary, fontSize: 12 };
+  const strong = { color: colors.text, fontWeight: '800' as const };
+  const dot = mode === 'break' ? colors.warning : online ? colors.online : colors.textMuted;
+  const gpsShown = ['active', 'permission_denied', 'gps_disabled', 'network_error'].includes(gps.status);
+  const gpsTitle = gps.status === 'active' ? t('gps.active') : gps.status === 'permission_denied' ? t('gps.permission') : gps.status === 'gps_disabled' ? t('gps.disabled') : t('gps.network');
+
+  const stats: [string, string, string][] = [
+    ['hourglass-half', t('home.pendingToday'), String(dash?.today.pendingCount ?? 0)],
+    ['check-circle', t('home.deliveredToday'), String(dash?.today.deliveredCount ?? 0)],
+    ['calendar-check', t('home.monthDelivered'), String(dash?.month.deliveredCount ?? 0)],
+    ['trophy', t('home.lifetime'), String(dash?.lifetime.deliveredCount ?? 0)],
+    ['wallet', t('home.monthFees'), formatMoney(dash?.month.associatedDeliveryFees ?? 0)],
+    ['money-bill-wave', t('home.codHeld'), formatMoney(dash?.cod.heldAmount ?? 0)],
+  ];
+  const actions: [string, string, () => void][] = [
+    ['cube', t('tabs.orders'), () => navigation.navigate('Orders')],
+    ['coins', t('tabs.earnings'), () => navigation.navigate('Earnings')],
+    ['compass', t('map.title'), () => navigation.navigate('Map')],
+    ['clock', 'Shift', () => navigation.navigate('Shift')],
+    ['route', 'Route', () => navigation.navigate('RouteOptimize')],
+    ['history', t('home.history'), () => navigation.navigate('DeliveryHistory')],
+    ['chart-bar', t('home.dailySummary'), () => navigation.navigate('DailySummary')],
+    ['life-ring', t('home.support'), () => navigation.navigate('Support')],
+  ];
+
+  const orderCard = (key: string, number: string, right: string, line: string) => (
+    <Pressable key={key} style={panel} onPress={() => navigation.navigate('OrderDetail', { number })}>
+      <View style={styles.between}>
+        <Text style={strong}>{number}</Text>
+        <Text style={{ color: colors.primary, fontWeight: '800', textTransform: 'capitalize' }}>{right}</Text>
+      </View>
+      <Text style={[muted, { marginTop: 5 }]} numberOfLines={2}>{line}</Text>
+    </Pressable>
+  );
+
   return (
     <ScrollView
       style={{ flex: 1, backgroundColor: colors.background }}
-      contentContainerStyle={{ paddingTop: insets.top + 8, paddingBottom: 120 }}
+      contentContainerStyle={{ paddingBottom: 32 }}
       refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => void refresh()} />}
     >
-      <View style={[styles.header, { paddingHorizontal: spacing.xl }]}>
-        <View style={styles.headerLeft}>
-          <Avatar name={rider?.name || 'Rider'} uri={photo || undefined} />
-          <View style={{ flex: 1 }}>
-            <Text style={[styles.hello, { color: colors.text }]}>
-              {t('home.hello')}, {rider?.name?.split(' ')[0] || 'Rider'}
-            </Text>
-            <Text style={[styles.riderId, { color: colors.textMuted }]}>
-              {rider?.storeName || 'Hera Pharmacy'} ·{' '}
-              {mode === 'break'
-                ? t('availability.break')
-                : online
-                  ? t('availability.online')
-                  : t('availability.offline')}
-            </Text>
+      {focused ? <StatusBar barStyle="light-content" /> : null}
+      <View style={[styles.hero, { paddingTop: insets.top + 14 }]}>
+        <Orbs />
+        <View style={styles.headerRow}>
+          <View style={styles.ring}>
+            <Avatar name={rider?.name || 'Rider'} uri={photo || undefined} />
           </View>
+          <View style={{ flex: 1 }}>
+            <Text style={styles.hello}>{t('home.hello')}, {rider?.name?.split(' ')[0] || 'Rider'}</Text>
+            <Text style={styles.store}>{rider?.storeName || 'Hera Pharmacy'}</Text>
+          </View>
+          <SosButton />
+          <Pressable style={styles.bell} onPress={() => navigation.navigate('Notifications')}>
+            <Icon name="bell" size="md" color={GOLD} />
+            {unread > 0 ? (
+              <View style={[styles.count, { backgroundColor: colors.danger }]}>
+                <Text style={styles.countText}>{unread > 9 ? '9+' : unread}</Text>
+              </View>
+            ) : null}
+          </Pressable>
         </View>
-        <Pressable
-          style={[styles.bell, { backgroundColor: colors.surface }, shadows.card]}
-          onPress={() => navigation.navigate('Notifications')}
-        >
-          <Icon name="bell" size="md" color={colors.text} />
-          {unread > 0 ? (
-            <View style={[styles.badge, { backgroundColor: colors.danger }]}>
-              <Text style={styles.badgeText}>{unread > 9 ? '9+' : unread}</Text>
+        <View style={styles.feeCard}>
+          <Text style={styles.feeLabel}>{t('home.todayFees')}</Text>
+          <Text style={styles.fee}>{formatMoney(dash?.today.associatedDeliveryFees ?? 0)}</Text>
+          <Text style={styles.note}>{t('home.feesNote')}</Text>
+          {dash && !dash.payoutRulesConfigured ? (
+            <View style={styles.warn}>
+              <Text style={styles.warnText}>Payout: {t('earnings.notConfigured')}</Text>
             </View>
           ) : null}
-        </Pressable>
+        </View>
       </View>
 
-      <View style={[styles.body, { paddingHorizontal: spacing.xl }]}>
-        <OnlineToggle
-          online={online}
-          onChange={setOnline}
-          mode={mode}
-          onModePress={requestMode}
-          labels={{
-            online: t('availability.online'),
-            offline: t('availability.offline'),
-            break: t('availability.break'),
-          }}
-        />
-        {error ? <Text style={{ color: colors.danger, fontWeight: '600' }}>{error}</Text> : null}
+      <Animated.View style={[styles.body, slide]}>
+        <View style={panel}>
+          <View style={styles.statusRow}>
+            <Animated.View style={[styles.dot, { backgroundColor: dot, opacity: online ? pulse : 1 }]} />
+            <Text style={strong}>
+              {mode === 'break' ? t('availability.break') : online ? t('availability.online') : t('availability.offline')}
+            </Text>
+          </View>
+          <View style={[styles.segment, { backgroundColor: colors.background }]}>
+            {(['online', 'break', 'offline'] as const).map((item) => (
+              <Pressable key={item} onPress={() => requestMode(item)} style={[styles.option, mode === item && { backgroundColor: item === 'online' ? EMERALD : item === 'break' ? '#B45309' : '#4B5563' }]}>
+                <Text style={{ fontSize: 12, fontWeight: '800', color: mode === item ? '#FFFFFF' : colors.textSecondary }}>
+                  {t('availability.' + item as Parameters<typeof t>[0])}
+                </Text>
+              </Pressable>
+            ))}
+          </View>
+        </View>
 
-        {gps.status === 'permission_denied' ||
-        gps.status === 'gps_disabled' ||
-        gps.status === 'network_error' ||
-        gps.status === 'active' ? (
-          <Card
-            style={{
-              marginBottom: 12,
-              backgroundColor:
-                gps.status === 'active' ? colors.primarySoft : colors.warningSoft,
-            }}
-          >
-            <Text style={{ fontWeight: '800', color: colors.text, fontSize: 13 }}>
-              {gps.status === 'active'
-                ? t('gps.active')
-                : gps.status === 'permission_denied'
-                  ? t('gps.permission')
-                  : gps.status === 'gps_disabled'
-                    ? t('gps.disabled')
-                    : t('gps.network')}
-            </Text>
-            <Text style={{ marginTop: 4, color: colors.textSecondary, fontSize: 12 }}>
-              {gps.message}
-              {gps.lastSentAt
-                ? ` · ${new Date(gps.lastSentAt).toLocaleTimeString()}`
-                : ''}
-            </Text>
-          </Card>
+        {error ? <Text style={{ color: colors.danger, fontWeight: '600' }}>{error}</Text> : null}
+        {gpsShown ? (
+          <View style={[styles.panel, { backgroundColor: gps.status === 'active' ? colors.primarySoft : colors.warningSoft }]}>
+            <Text style={strong}>{gpsTitle}</Text>
+            <Text style={muted}>{gps.message}</Text>
+          </View>
         ) : null}
 
-        <Card style={[styles.heroCard, { backgroundColor: colors.primary }]}>
-          <Text style={styles.heroLabel}>{t('home.todayFees')}</Text>
-          <Text style={styles.heroValue}>
-            {formatMoney(dash?.today.associatedDeliveryFees ?? 0)}
-          </Text>
-          <Text style={styles.heroNote}>
-            {t('home.feesNote')}
-            {dash && !dash.payoutRulesConfigured ? ` · ${t('earnings.notConfigured')}` : ''}
-          </Text>
-        </Card>
-
-        <View style={styles.statsGrid}>
-          <Stat colors={colors} label={t('home.pendingToday')} value={String(dash?.today.pendingCount ?? 0)} />
-          <Stat
-            colors={colors}
-            label={t('home.deliveredToday')}
-            value={String(dash?.today.deliveredCount ?? 0)}
-          />
-          <Stat
-            colors={colors}
-            label={t('home.monthDelivered')}
-            value={String(dash?.month.deliveredCount ?? 0)}
-          />
-          <Stat
-            colors={colors}
-            label={t('home.lifetime')}
-            value={String(dash?.lifetime.deliveredCount ?? 0)}
-          />
-          <Stat
-            colors={colors}
-            label={t('home.monthFees')}
-            value={formatMoney(dash?.month.associatedDeliveryFees ?? 0)}
-          />
-          <Stat
-            colors={colors}
-            label={t('home.codHeld')}
-            value={formatMoney(dash?.cod.heldAmount ?? 0)}
-            hint={t('earnings.cod')}
-          />
+        <View style={styles.grid}>
+          {stats.map(([icon, label, value]) => (
+            <View key={label} style={[panel, styles.stat]}>
+              <View style={[styles.iconCircle, { backgroundColor: colors.primarySoft }]}>
+                <Icon name={icon as FaName} size="md" color={colors.primary} />
+              </View>
+              <View style={{ flex: 1 }}>
+                <Text style={[strong, { fontSize: 17 }]} numberOfLines={1} adjustsFontSizeToFit>{value}</Text>
+                <Text style={[muted, { fontSize: 11 }]}>{label}</Text>
+              </View>
+            </View>
+          ))}
         </View>
 
-        <Text style={[styles.section, { color: colors.textSecondary }]}>{t('home.quickActions')}</Text>
-        <View style={styles.actions}>
-          <Quick colors={colors} icon="cube" label={t('tabs.orders')} onPress={() => navigation.navigate('Orders')} />
-          <Quick
-            colors={colors}
-            icon="coins"
-            label={t('tabs.earnings')}
-            onPress={() => navigation.navigate('Earnings')}
-          />
-          <Quick colors={colors} icon="compass" label={t('map.title')} onPress={() => navigation.navigate('Map')} />
-          <Quick colors={colors} icon="clock" label="Shift" onPress={() => navigation.navigate('Shift')} />
-          <Quick
-            colors={colors}
-            icon="route"
-            label="Route"
-            onPress={() => navigation.navigate('RouteOptimize')}
-          />
-          <Quick
-            colors={colors}
-            icon="clock"
-            label={t('home.history')}
-            onPress={() => navigation.navigate('DeliveryHistory')}
-          />
-          <Quick
-            colors={colors}
-            icon="chart-bar"
-            label={t('home.dailySummary')}
-            onPress={() => navigation.navigate('DailySummary')}
-          />
-          <Quick
-            colors={colors}
-            icon="life-ring"
-            label={t('home.support')}
-            onPress={() => navigation.navigate('Support')}
-          />
+        <Text style={[styles.section, { color: colors.text }]}>{t('home.quickActions')}</Text>
+        <View style={[panel, styles.actions]}>
+          {actions.map(([icon, label, go]) => (
+            <Pressable key={label} style={styles.action} onPress={go}>
+              <View style={styles.actionCircle}>
+                <Icon name={icon as FaName} size="lg" color={GOLD} />
+              </View>
+              <Text style={[styles.actionText, { color: colors.text }]} numberOfLines={2}>{label}</Text>
+            </Pressable>
+          ))}
         </View>
 
-        <Text style={[styles.section, { color: colors.textSecondary }]}>{t('home.active')}</Text>
+        <Text style={[styles.section, { color: colors.text }]}>{t('home.active')}</Text>
         {(dash?.activeOrders || []).length === 0 ? (
-          <Card style={{ backgroundColor: colors.surface }}>
-            <Text style={{ color: colors.textSecondary }}>{t('home.noActive')}</Text>
-          </Card>
+          <View style={panel}><Text style={muted}>{t('home.noActive')}</Text></View>
         ) : (
-          dash?.activeOrders.map((order) => (
-            <Pressable
-              key={order.number}
-              onPress={() => navigation.navigate('OrderDetail', { number: order.number })}
-            >
-              <Card style={{ backgroundColor: colors.surface, marginBottom: 2 }}>
-                <View style={styles.orderTop}>
-                  <Text style={{ fontWeight: '800', color: colors.text }}>{order.number}</Text>
-                  <Text style={{ color: colors.primary, fontWeight: '700', textTransform: 'capitalize' }}>
-                    {order.status.replace(/_/g, ' ')}
-                  </Text>
-                </View>
-                <Text style={{ color: colors.textSecondary, marginTop: 4, fontSize: 13 }}>
-                  {order.customerName}
-                </Text>
-                <Text
-                  style={{ color: colors.textSecondary, marginTop: 4, fontSize: 13 }}
-                  numberOfLines={2}
-                >
-                  {order.addressLine || '—'}
-                </Text>
-              </Card>
-            </Pressable>
-          ))
+          dash?.activeOrders.map((o) => orderCard(o.number, o.number, o.status.replace(/_/g, ' '), [o.customerName, o.addressLine].filter(Boolean).join(' | ')))
         )}
 
-        <Text style={[styles.section, { color: colors.textSecondary }]}>{t('home.recent')}</Text>
+        <Text style={[styles.section, { color: colors.text }]}>{t('home.recent')}</Text>
         {(dash?.recentActivity || []).length === 0 ? (
-          <Card style={{ backgroundColor: colors.surface }}>
-            <Text style={{ color: colors.textSecondary }}>{t('home.noRecent')}</Text>
-          </Card>
+          <View style={panel}><Text style={muted}>{t('home.noRecent')}</Text></View>
         ) : (
-          dash?.recentActivity.map((order) => (
-            <Pressable
-              key={`${order.number}-${order.deliveredAt}`}
-              onPress={() => navigation.navigate('OrderDetail', { number: order.number })}
-            >
-              <Card style={{ backgroundColor: colors.surface, marginBottom: 2 }}>
-                <View style={styles.orderTop}>
-                  <Text style={{ fontWeight: '800', color: colors.text }}>{order.number}</Text>
-                  <Text style={{ fontWeight: '800', color: colors.primary }}>
-                    {formatMoney(order.deliveryFee)}
-                  </Text>
-                </View>
-                <Text style={{ color: colors.textSecondary, marginTop: 4, fontSize: 13 }}>
-                  {order.customerName}
-                  {order.deliveredAt ? ` · ${new Date(order.deliveredAt).toLocaleString()}` : ''}
-                </Text>
-              </Card>
-            </Pressable>
-          ))
+          dash?.recentActivity.map((o) => orderCard(o.number + o.deliveredAt, o.number, formatMoney(o.deliveryFee), o.customerName))
         )}
-      </View>
+      </Animated.View>
 
       <ConfirmDialog
         visible={offlineOpen}
@@ -322,15 +268,8 @@ export function HomeScreen() {
         message={t('home.goOfflineBody')}
         confirmLabel={t('home.goOfflineConfirm')}
         cancelLabel={t('home.stayOnline')}
-        onCancel={() => {
-          setOfflineOpen(false);
-          setPendingMode(null);
-        }}
-        onConfirm={() => {
-          setOfflineOpen(false);
-          setMode(pendingMode || 'offline');
-          setPendingMode(null);
-        }}
+        onCancel={() => { setOfflineOpen(false); setPendingMode(null); }}
+        onConfirm={() => { setOfflineOpen(false); setMode(pendingMode || 'offline'); setPendingMode(null); }}
       />
       <ConfirmDialog
         visible={breakOpen}
@@ -338,108 +277,42 @@ export function HomeScreen() {
         message={t('availability.onBreakBody')}
         confirmLabel={t('availability.break')}
         cancelLabel={t('profile.cancel')}
-        onCancel={() => {
-          setBreakOpen(false);
-          setPendingMode(null);
-        }}
-        onConfirm={() => {
-          setBreakOpen(false);
-          setMode(pendingMode || 'break');
-          setPendingMode(null);
-        }}
+        onCancel={() => { setBreakOpen(false); setPendingMode(null); }}
+        onConfirm={() => { setBreakOpen(false); setMode(pendingMode || 'break'); setPendingMode(null); }}
       />
     </ScrollView>
   );
 }
 
-function Stat({
-  colors,
-  label,
-  value,
-  hint,
-}: {
-  colors: { surface: string; text: string; textSecondary: string; textMuted: string };
-  label: string;
-  value: string;
-  hint?: string;
-}) {
-  return (
-    <View style={[styles.stat, shadows.card, { backgroundColor: colors.surface }]}>
-      <Text style={[styles.statValue, { color: colors.text }]}>{value}</Text>
-      <Text style={[styles.statLabel, { color: colors.textSecondary }]}>{label}</Text>
-      {hint ? <Text style={{ marginTop: 2, color: colors.textMuted, fontSize: 10 }}>{hint}</Text> : null}
-    </View>
-  );
-}
-
-function Quick({
-  colors,
-  icon,
-  label,
-  onPress,
-}: {
-  colors: { surface: string; primary: string; text: string };
-  icon: FaName;
-  label: string;
-  onPress: () => void;
-}) {
-  return (
-    <Pressable
-      style={[styles.quick, shadows.card, { backgroundColor: colors.surface }]}
-      onPress={onPress}
-    >
-      <Icon name={icon} size="lg" color={colors.primary} />
-      <Text style={{ fontWeight: '700', color: colors.text, fontSize: 13 }}>{label}</Text>
-    </Pressable>
-  );
-}
-
 const styles = StyleSheet.create({
-  header: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-  },
-  headerLeft: { flexDirection: 'row', alignItems: 'center', gap: 12, flex: 1 },
-  hello: { ...typography.title, fontSize: 18 },
-  riderId: { ...typography.caption, marginTop: 2 },
-  bell: {
-    width: 42,
-    height: 42,
-    borderRadius: 21,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  badge: {
-    position: 'absolute',
-    top: 4,
-    right: 4,
-    minWidth: 16,
-    height: 16,
-    borderRadius: 8,
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingHorizontal: 3,
-  },
-  badgeText: { color: '#fff', fontSize: 9, fontWeight: '800' },
-  body: { marginTop: spacing.lg, gap: 12 },
-  heroCard: { borderRadius: radii.lg, padding: spacing.lg },
-  heroLabel: { color: 'rgba(255,255,255,0.85)', fontWeight: '700', fontSize: 12 },
-  heroValue: { color: '#fff', fontSize: 32, fontWeight: '800', marginTop: 6 },
-  heroNote: { color: 'rgba(255,255,255,0.8)', marginTop: 8, fontSize: 12, lineHeight: 17 },
-  statsGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
-  stat: { width: '48%', flexGrow: 1, borderRadius: radii.md, padding: 14 },
-  statValue: { fontSize: 18, fontWeight: '800' },
-  statLabel: { marginTop: 4, fontSize: 12, fontWeight: '600' },
-  section: { ...typography.subtitle, marginTop: 8 },
-  actions: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
-  quick: {
-    width: '48%',
-    flexGrow: 1,
-    borderRadius: radii.md,
-    paddingVertical: 16,
-    alignItems: 'center',
-    gap: 8,
-  },
-  orderTop: { flexDirection: 'row', justifyContent: 'space-between', gap: 8 },
+  hero: { paddingHorizontal: 20, paddingBottom: 48, overflow: 'hidden', backgroundColor: EMERALD, borderBottomLeftRadius: 34, borderBottomRightRadius: 34 },
+  headerRow: { flexDirection: 'row', alignItems: 'center', gap: 12 },
+  ring: { padding: 2, borderRadius: 30, borderWidth: 2, borderColor: GOLD },
+  hello: { color: '#FFFFFF', fontSize: 18, fontWeight: '800' },
+  store: { color: '#EFE3C2', fontSize: 12, marginTop: 2 },
+  bell: { width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center', backgroundColor: 'rgba(255,255,255,0.1)' },
+  count: { position: 'absolute', top: 3, right: 3, minWidth: 16, height: 16, borderRadius: 8, alignItems: 'center', justifyContent: 'center' },
+  countText: { color: '#FFFFFF', fontSize: 9, fontWeight: '800' },
+  feeCard: { marginTop: 18, padding: 16, borderRadius: 20, backgroundColor: 'rgba(255,255,255,0.10)' },
+  feeLabel: { color: '#F7EFD9', fontSize: 13, fontWeight: '700' },
+  fee: { color: '#FFFFFF', fontSize: 36, fontWeight: '800', marginTop: 4 },
+  note: { color: '#EFE3C2', fontSize: 12, marginTop: 4, lineHeight: 17 },
+  warn: { alignSelf: 'flex-start', marginTop: 10, paddingHorizontal: 10, paddingVertical: 4, borderRadius: 20, backgroundColor: '#F5E6C4' },
+  warnText: { color: '#92400E', fontSize: 11, fontWeight: '800' },
+  body: { marginTop: -26, paddingHorizontal: 16, gap: 12 },
+  panel: { padding: 14, borderRadius: 20 },
+  between: { flexDirection: 'row', justifyContent: 'space-between', gap: 8 },
+  statusRow: { flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 12 },
+  dot: { width: 10, height: 10, borderRadius: 5 },
+  segment: { flexDirection: 'row', padding: 4, borderRadius: 16 },
+  option: { flex: 1, alignItems: 'center', paddingVertical: 11, borderRadius: 13 },
+  optionOn: { backgroundColor: EMERALD },
+  grid: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
+  stat: { width: '47%', flexGrow: 1, flexDirection: 'row', alignItems: 'center', gap: 10 },
+  iconCircle: { width: 38, height: 38, borderRadius: 19, alignItems: 'center', justifyContent: 'center' },
+  section: { fontSize: 16, fontWeight: '800', marginTop: 8 },
+  actions: { flexDirection: 'row', flexWrap: 'wrap', paddingHorizontal: 4, rowGap: 16 },
+  action: { width: '25%', alignItems: 'center', gap: 6 },
+  actionCircle: { width: 52, height: 52, borderRadius: 18, alignItems: 'center', justifyContent: 'center', backgroundColor: EMERALD },
+  actionText: { fontSize: 11, fontWeight: '700', textAlign: 'center', paddingHorizontal: 2 },
 });

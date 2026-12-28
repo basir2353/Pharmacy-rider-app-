@@ -1,3 +1,4 @@
+import { Switch } from 'react-native';
 import React, { useEffect, useState } from 'react';
 import { Linking, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
@@ -10,6 +11,7 @@ import { useAuth } from '../context/AuthContext';
 import { useI18n } from '../context/I18nContext';
 import { useOnline, type AvailabilityMode } from '../context/OnlineContext';
 import { useTheme } from '../context/ThemeContext';
+import { EMERALD, FadeIn, GOLD, PageHeader, PInput } from '../components/premium';
 import { resolveMediaUrl, setRiderAvailability } from '../lib/api';
 import { getPushSetupStatus } from '../lib/pushNotifications';
 import {
@@ -37,6 +39,7 @@ export function ProfileScreen() {
   const [pendingMode, setPendingMode] = useState<AvailabilityMode | null>(null);
   const [gps, setGps] = useState<GpsSnapshot>(getGpsSnapshot());
   const pushStatus = getPushSetupStatus();
+  const [open, setOpen] = useState('contact');
   const photo = resolveMediaUrl(rider?.profilePhoto);
   const storePhone = rider?.storePhone || '';
 
@@ -97,382 +100,255 @@ export function ProfileScreen() {
     setMode(next);
   };
 
+  const card = [styles.card, { backgroundColor: colors.surface }];
+  const strong = { color: colors.text, fontWeight: '800' as const };
+  const muted = { color: colors.textSecondary, fontSize: 12 };
+  const filled = [rider?.phone, rider?.email, rider?.address, rider?.vehicle, rider?.vehicleRegistration, rider?.emergencyContact, rider?.emergencyPhone, photo];
+  const percent = Math.round((filled.filter(Boolean).length / filled.length) * 100);
+
+  const menu: [string, string, () => void][] = [
+    ['user-edit', t('profile.edit'), () => navigation.navigate('EditProfile')],
+    ['business-time', 'Duty shift', () => navigation.navigate('Shift')],
+    ['route', 'Smart route', () => navigation.navigate('RouteOptimize')],
+    ['history', t('profile.history'), () => navigation.navigate('DeliveryHistory')],
+    ['coins', t('profile.cod'), () => navigation.navigate('CodCash')],
+    ['chart-bar', t('profile.dailySummary'), () => navigation.navigate('DailySummary')],
+    ['bell', t('profile.notifications'), () => navigation.navigate('Notifications')],
+    ['life-ring', t('profile.support'), () => navigation.navigate('Support')],
+  ];
+
+  const groups: [string, string, [string, string, string | undefined | null][]][] = [
+    ['contact', 'Contact details', [
+      ['phone', 'Phone', rider?.phone],
+      ['envelope', 'Email', rider?.email || user?.email],
+      ['map-marker', 'Address', rider?.address],
+      ['ambulance', 'Emergency contact', [rider?.emergencyContact, rider?.emergencyPhone].filter(Boolean).join(' | ')],
+    ]],
+    ['vehicle', 'Vehicle and documents', [
+      ['motorcycle', 'Vehicle', rider?.vehicle],
+      ['id-card', 'Registration', rider?.vehicleRegistration],
+      ['file-image', 'Documents', rider?.documents?.status?.replace(/_/g, ' ') || 'incomplete'],
+    ]],
+    ['store', 'Pharmacy', [
+      ['store', 'Pharmacy', rider?.storeName],
+      ['map-marker', 'Store address', rider?.storeAddress],
+      ['phone', 'Store phone', storePhone],
+      ['calendar', 'Joined', rider?.joinedAt ? new Date(rider.joinedAt).toLocaleDateString() : ''],
+    ]],
+    ['system', 'GPS and notifications', [
+      ['crosshairs', 'Live GPS', gps.status.replace(/_/g, ' ')],
+      ['bell', 'Push', pushStatus.permissionDenied ? 'Permission denied' : pushStatus.tokenRegistered ? 'Active' : 'In-app inbox only'],
+    ]],
+  ];
+
   return (
-    <ScrollView
-      style={{ flex: 1, backgroundColor: colors.background }}
-      contentContainerStyle={{
-        paddingTop: insets.top + 8,
-        paddingBottom: 48,
-        paddingHorizontal: spacing.xl,
-      }}
-    >
-      <Text style={[styles.title, { color: colors.text }]}>{t('profile.title')}</Text>
-      <Card style={[styles.hero, { backgroundColor: colors.surface }]}>
-        <Avatar name={rider?.name || 'Rider'} uri={photo || undefined} size={64} />
-        <View style={{ flex: 1, minWidth: 0 }}>
-          <Text style={[styles.name, { color: colors.text }]} numberOfLines={1}>
-            {rider?.name || 'Rider'}
-          </Text>
-          <Text style={[styles.meta, { color: colors.textSecondary }]} numberOfLines={1}>
-            {user?.email || rider?.email || '—'}
-          </Text>
-          <Text style={[styles.meta, { color: colors.textSecondary }]} numberOfLines={2}>
-            {(rider?.approvalStatus || 'pending').replace(/_/g, ' ')} ·{' '}
-            {rider?.active ? 'Active' : 'Inactive'} ·{' '}
-            {mode === 'break'
-              ? t('availability.break')
-              : online
-                ? t('availability.online')
-                : t('availability.offline')}
-          </Text>
+    <ScrollView style={{ flex: 1, backgroundColor: colors.background }} contentContainerStyle={{ paddingBottom: 40 }}>
+      <PageHeader title={t('profile.title')}>
+        <View style={styles.hero}>
+          <View style={styles.heroRow}>
+            <Pressable style={styles.ring} onPress={() => navigation.navigate('EditProfile')}>
+              <Avatar name={rider?.name || 'Rider'} uri={photo || undefined} size={72} />
+              <View style={styles.camera}>
+                <Icon name={'camera' as FaName} size="sm" color={EMERALD} />
+              </View>
+            </Pressable>
+            <View style={styles.heroInfo}>
+              <Text style={styles.name} numberOfLines={1}>{rider?.name || 'Rider'}</Text>
+              <Text style={styles.email} numberOfLines={1}>{user?.email || rider?.email || '-'}</Text>
+              <View style={styles.badges}>
+                <View style={[styles.chip, styles.chipSolid]}>
+                  <Text style={[styles.chipText, { color: EMERALD }]}>{(rider?.approvalStatus || 'pending').replace(/_/g, ' ').toUpperCase()}</Text>
+                </View>
+                <View style={styles.chip}>
+                  <Text style={styles.chipText}>{rider?.active ? 'ACTIVE' : 'INACTIVE'}</Text>
+                </View>
+              </View>
+            </View>
+          </View>
+          <View style={styles.progress}>
+            <View style={styles.progressTop}>
+              <Text style={styles.progressText}>Profile {percent}% complete</Text>
+              {percent < 100 ? (
+                <Pressable style={styles.editBtn} onPress={() => navigation.navigate('EditProfile')}>
+                  <Text style={styles.editText}>{t('profile.edit')}</Text>
+                </Pressable>
+              ) : null}
+            </View>
+            <View style={styles.track}>
+              <View style={[styles.fill, { width: `${percent}%` }]} />
+            </View>
+          </View>
         </View>
-      </Card>
+      </PageHeader>
 
-      <OnlineToggle
-        online={online}
-        onChange={setOnline}
-        mode={mode}
-        onModePress={requestMode}
-        labels={{
-          online: t('availability.online'),
-          offline: t('availability.offline'),
-          break: t('availability.break'),
-        }}
-      />
+      <View style={styles.body}>
+        <FadeIn>
+          <View style={card}>
+            <Text style={[strong, { marginBottom: 12 }]}>Availability</Text>
+            <View style={[styles.segment, { backgroundColor: colors.background }]}>
+              {(['online', 'break', 'offline'] as const).map((item) => (
+                <Pressable key={item} onPress={() => requestMode(item)} style={[styles.option, mode === item && { backgroundColor: item === 'online' ? EMERALD : item === 'break' ? '#B45309' : '#4B5563' }]}>
+                  <Text style={{ fontSize: 12, fontWeight: '800', color: mode === item ? '#FFFFFF' : colors.textSecondary }}>
+                    {t('availability.' + item as Parameters<typeof t>[0])}
+                  </Text>
+                </Pressable>
+              ))}
+            </View>
+          </View>
+        </FadeIn>
 
-      <Card style={[styles.block, { backgroundColor: colors.surface, marginTop: spacing.md }]}>
-        <Row colors={colors} label="Phone" value={rider?.phone || '—'} />
-        <Row colors={colors} label="Email" value={rider?.email || user?.email || '—'} />
-        <Row colors={colors} label="Address" value={rider?.address || '—'} />
-        <Row colors={colors} label="Vehicle" value={rider?.vehicle || '—'} />
-        <Row colors={colors} label="Registration" value={rider?.vehicleRegistration || '—'} />
-        <Row colors={colors} label="Emergency" value={rider?.emergencyContact || '—'} />
-        <Row colors={colors} label="Emergency phone" value={rider?.emergencyPhone || '—'} />
-        <Row colors={colors} label="Pharmacy" value={rider?.storeName || '—'} />
-        <Row colors={colors} label="Store address" value={rider?.storeAddress || '—'} />
-        {storePhone ? <Row colors={colors} label="Store phone" value={storePhone} /> : null}
-        <Row
-          colors={colors}
-          label="Documents"
-          value={(rider?.documents?.status || 'incomplete').replace(/_/g, ' ')}
-        />
-        <Row
-          colors={colors}
-          label="Joined"
-          value={rider?.joinedAt ? new Date(rider.joinedAt).toLocaleDateString() : '—'}
-        />
-        <Row
-          colors={colors}
-          label="Notifications"
-          value={`Channel ${pushStatus.channelId}${
-            pushStatus.permissionDenied ? ' · permission denied' : ''
-          }`}
-        />
-        {pushStatus.fcmUnavailableReason ? (
-          <Text style={[styles.meta, { color: colors.textSecondary }]}>
-            FCM not active: {pushStatus.fcmUnavailableReason}. In-app inbox still works.
-          </Text>
-        ) : pushStatus.tokenRegistered ? (
-          <Text style={[styles.meta, { color: colors.textSecondary }]}>
-            Remote FCM token registration is active.
-          </Text>
-        ) : (
-          <Text style={[styles.meta, { color: colors.textSecondary }]}>
-            Firebase Messaging is installed. Sign in to register this device for push.
-          </Text>
-        )}
-        <Row
-          colors={colors}
-          label="Live GPS"
-          value={
-            gps.status === 'active'
-              ? `Sharing · ${gps.activeOrderNumbers.length} active`
-              : gps.status === 'no_active_delivery'
-                ? 'Paused (no active delivery)'
-                : gps.status.replace(/_/g, ' ')
-          }
-        />
-        <Text style={[styles.meta, { color: colors.textSecondary }]}>{gps.message}</Text>
-      </Card>
+        <FadeIn index={1}>
+          <View style={[card, styles.grid]}>
+            {menu.map(([icon, label, go]) => (
+              <Pressable key={label} style={styles.tile} onPress={go}>
+                <View style={styles.circle}>
+                  <Icon name={icon as FaName} size="lg" color={GOLD} />
+                </View>
+                <Text style={[styles.tileText, { color: colors.text }]} numberOfLines={2}>{label}</Text>
+              </Pressable>
+            ))}
+          </View>
+        </FadeIn>
 
-      <Text style={[styles.section, { color: colors.textSecondary }]}>{t('profile.account')}</Text>
-      <Card style={[styles.menuCard, { backgroundColor: colors.surface }]}>
-        <MenuRow
-          colors={colors}
-          icon="user"
-          label={t('profile.edit')}
-          onPress={() => navigation.navigate('EditProfile')}
-        />
-        <MenuRow
-          colors={colors}
-          icon="business-time"
-          label="Duty shift"
-          onPress={() => navigation.navigate('Shift')}
-        />
-        <MenuRow
-          colors={colors}
-          icon="route"
-          label="Smart route"
-          onPress={() => navigation.navigate('RouteOptimize')}
-        />
-        <MenuRow
-          colors={colors}
-          icon="clock"
-          label={t('profile.history')}
-          onPress={() => navigation.navigate('DeliveryHistory')}
-        />
-        <MenuRow
-          colors={colors}
-          icon="coins"
-          label={t('profile.cod')}
-          onPress={() => navigation.navigate('CodCash')}
-        />
-        <MenuRow
-          colors={colors}
-          icon="chart-bar"
-          label={t('profile.dailySummary')}
-          onPress={() => navigation.navigate('DailySummary')}
-        />
-        <MenuRow
-          colors={colors}
-          icon="bell"
-          label={t('profile.notifications')}
-          onPress={() => navigation.navigate('Notifications')}
-        />
-        <MenuRow
-          colors={colors}
-          icon="life-ring"
-          label={t('profile.support')}
-          onPress={() => navigation.navigate('Support')}
-        />
-        {storePhone ? (
-          <MenuRow
-            colors={colors}
-            icon="phone"
-            label={t('profile.callPharmacy')}
-            onPress={() => void Linking.openURL(`tel:${storePhone.replace(/\s+/g, '')}`)}
-          />
-        ) : null}
-      </Card>
-
-      <Text style={[styles.section, { color: colors.textSecondary }]}>{t('profile.settings')}</Text>
-      <Card style={[styles.menuCard, { backgroundColor: colors.surface }]}>
-        <Text style={[styles.settingLabel, { color: colors.textMuted }]}>{t('profile.language')}</Text>
-        <View style={styles.chipRow}>
-          <Chip
-            colors={colors}
-            label="English"
-            active={language === 'en'}
-            onPress={() => setLanguage('en')}
-          />
-          <Chip
-            colors={colors}
-            label="اردو"
-            active={language === 'ur'}
-            onPress={() => setLanguage('ur')}
-          />
+        <Text style={[styles.heading, { color: colors.textMuted }]}>MY INFORMATION</Text>
+        <View style={[styles.list, { backgroundColor: colors.surface }]}>
+          {groups.map(([id, title, rows], i) => (
+            <View key={id} style={i > 0 && [styles.line, { borderTopColor: colors.border }]}>
+              <Pressable style={styles.item} onPress={() => setOpen(open === id ? '' : id)}>
+                <View style={[styles.box, { backgroundColor: colors.primarySoft }]}>
+                  <Icon name={({ contact: 'address-book', vehicle: 'motorcycle', store: 'store', system: 'crosshairs' } as Record<string, string>)[id] as FaName} size="md" color={colors.primary} />
+                </View>
+                <Text style={[styles.itemText, { color: colors.text }]}>{title}</Text>
+                <Icon name={open === id ? 'chevron-up' : 'chevron-down'} size="sm" color={colors.textMuted} />
+              </Pressable>
+              {open === id ? (
+                <View style={[styles.details, { backgroundColor: colors.background }]}>
+                  {rows.map(([icon, label, value]) => (
+                    <View key={label} style={styles.pair}>
+                      <Text style={{ color: colors.textMuted, fontSize: 12 }}>{label}</Text>
+                      <Text style={[styles.pairValue, { color: colors.text }]}>{value || '-'}</Text>
+                    </View>
+                  ))}
+                </View>
+              ) : null}
+            </View>
+          ))}
         </View>
-        <Text style={[styles.settingLabel, { color: colors.textMuted, marginTop: 12 }]}>
-          {t('profile.theme')}
-        </Text>
-        <View style={styles.chipRow}>
-          <Chip
-            colors={colors}
-            label={t('profile.themeLight')}
-            active={themeMode === 'light'}
-            onPress={() => setThemeMode('light')}
-          />
-          <Chip
-            colors={colors}
-            label={t('profile.themeDark')}
-            active={themeMode === 'dark' || (themeMode === 'system' && isDark)}
-            onPress={() => setThemeMode('dark')}
-          />
+
+        <Text style={[styles.heading, { color: colors.textMuted }]}>PREFERENCES</Text>
+        <View style={[styles.list, { backgroundColor: colors.surface }]}>
+          <View style={styles.item}>
+            <View style={[styles.box, { backgroundColor: colors.primarySoft }]}>
+              <Icon name={'moon' as FaName} size="md" color={colors.primary} />
+            </View>
+            <Text style={[styles.itemText, { color: colors.text }]}>{t('profile.themeDark')} mode</Text>
+            <Switch value={isDark} onValueChange={(v) => setThemeMode(v ? 'dark' : 'light')} trackColor={{ false: '#D1D5DB', true: EMERALD }} thumbColor={isDark ? GOLD : '#FFFFFF'} />
+          </View>
+          <View style={[styles.item, styles.line, { borderTopColor: colors.border }]}>
+            <View style={[styles.box, { backgroundColor: colors.primarySoft }]}>
+              <Icon name={'globe' as FaName} size="md" color={colors.primary} />
+            </View>
+            <Text style={[styles.itemText, { color: colors.text }]}>{t('profile.language')}</Text>
+            <View style={[styles.lang, { backgroundColor: colors.background }]}>
+              {([['en', 'English'], ['ur', '\u0627\u0631\u062F\u0648']] as const).map(([id, label]) => (
+                <Pressable key={id} onPress={() => setLanguage(id)} style={[styles.langOption, language === id && styles.optionOn]}>
+                  <Text style={{ fontSize: 12, fontWeight: '800', color: language === id ? GOLD : colors.textSecondary }}>{label}</Text>
+                </Pressable>
+              ))}
+            </View>
+          </View>
         </View>
-      </Card>
 
-      <PrimaryButton
-        label={busy ? t('common.loading') : t('profile.gpsPing')}
-        loading={busy}
-        onPress={() => void pingGps()}
-        style={{ marginTop: spacing.lg }}
-      />
-      {msg ? <Text style={[styles.msg, { color: colors.textSecondary }]}>{msg}</Text> : null}
+        <Text style={[styles.heading, { color: colors.textMuted }]}>QUICK HELP</Text>
+        <View style={[styles.list, { backgroundColor: colors.surface }]}>
+          {storePhone ? (
+            <Pressable style={[styles.item, styles.line, { borderTopWidth: 0 }]} onPress={() => void Linking.openURL(`tel:${storePhone.replace(/\s+/g, '')}`)}>
+              <View style={styles.boxDark}>
+                <Icon name={'phone' as FaName} size="md" color={GOLD} />
+              </View>
+              <View style={{ flex: 1 }}>
+                <Text style={[styles.itemText, { color: colors.text }]}>{t('profile.callPharmacy')}</Text>
+                <Text style={muted}>{storePhone}</Text>
+              </View>
+              <Icon name={'chevron-right' as FaName} size="sm" color={colors.textMuted} />
+            </Pressable>
+          ) : null}
+          <Pressable disabled={busy} style={[styles.item, styles.line, { borderTopColor: colors.border }]} onPress={() => void pingGps()}>
+            <View style={styles.boxDark}>
+              <Icon name={'crosshairs' as FaName} size="md" color={GOLD} />
+            </View>
+            <View style={{ flex: 1 }}>
+              <Text style={[styles.itemText, { color: colors.text }]}>{t('profile.gpsPing')}</Text>
+              <Text style={muted}>{busy ? t('common.loading') : msg || 'Share your current location'}</Text>
+            </View>
+            <Icon name={'chevron-right' as FaName} size="sm" color={colors.textMuted} />
+          </Pressable>
+        </View>
 
-      <Pressable
-        style={[styles.logout, { borderColor: isDark ? '#7F1D1D' : '#FECACA', backgroundColor: isDark ? '#3F1D1D' : '#FEF2F2' }]}
-        onPress={() => setLogoutOpen(true)}
-        accessibilityRole="button"
-        accessibilityLabel={t('profile.logout')}
-      >
-        <Icon name="sign-out-alt" size="md" color={colors.danger} />
-        <Text style={[styles.logoutText, { color: colors.danger }]}>{t('profile.logout')}</Text>
-      </Pressable>
+        <Pressable style={[styles.signOut, { backgroundColor: colors.surface }]} onPress={() => setLogoutOpen(true)}>
+          <Icon name="sign-out-alt" size="md" color={colors.danger} />
+          <Text style={{ color: colors.danger, fontWeight: '800', fontSize: 15 }}>{t('profile.logout')}</Text>
+        </Pressable>
+      </View>
 
-      <ConfirmDialog
-        visible={logoutOpen}
-        title={t('profile.logoutTitle')}
-        message={t('profile.logoutBody')}
-        confirmLabel={t('profile.logout')}
-        cancelLabel={t('profile.cancel')}
-        destructive
-        busy={loggingOut}
-        onCancel={() => {
-          if (!loggingOut) setLogoutOpen(false);
-        }}
-        onConfirm={() => void confirmLogout()}
-      />
-      <ConfirmDialog
-        visible={offlineOpen}
-        title={t('home.goOfflineTitle')}
-        message={t('home.goOfflineBody')}
-        confirmLabel={t('home.goOfflineConfirm')}
-        cancelLabel={t('home.stayOnline')}
-        onCancel={() => {
-          setOfflineOpen(false);
-          setPendingMode(null);
-        }}
-        onConfirm={() => {
-          setOfflineOpen(false);
-          setMode(pendingMode || 'offline');
-          setPendingMode(null);
-        }}
-      />
-      <ConfirmDialog
-        visible={breakOpen}
-        title={t('availability.onBreakTitle')}
-        message={t('availability.onBreakBody')}
-        confirmLabel={t('availability.break')}
-        cancelLabel={t('profile.cancel')}
-        onCancel={() => {
-          setBreakOpen(false);
-          setPendingMode(null);
-        }}
-        onConfirm={() => {
-          setBreakOpen(false);
-          setMode(pendingMode || 'break');
-          setPendingMode(null);
-        }}
-      />
+      <ConfirmDialog visible={logoutOpen} title={t('profile.logoutTitle')} message={t('profile.logoutBody')} confirmLabel={t('profile.logout')} cancelLabel={t('profile.cancel')} destructive busy={loggingOut}
+        onCancel={() => { if (!loggingOut) setLogoutOpen(false); }}
+        onConfirm={() => void confirmLogout()} />
+      <ConfirmDialog visible={offlineOpen} title={t('home.goOfflineTitle')} message={t('home.goOfflineBody')} confirmLabel={t('home.goOfflineConfirm')} cancelLabel={t('home.stayOnline')}
+        onCancel={() => { setOfflineOpen(false); setPendingMode(null); }}
+        onConfirm={() => { setOfflineOpen(false); setMode(pendingMode || 'offline'); setPendingMode(null); }} />
+      <ConfirmDialog visible={breakOpen} title={t('availability.onBreakTitle')} message={t('availability.onBreakBody')} confirmLabel={t('availability.break')} cancelLabel={t('profile.cancel')}
+        onCancel={() => { setBreakOpen(false); setPendingMode(null); }}
+        onConfirm={() => { setBreakOpen(false); setMode(pendingMode || 'break'); setPendingMode(null); }} />
     </ScrollView>
   );
 }
 
-function Row({
-  colors,
-  label,
-  value,
-}: {
-  colors: { textMuted: string; text: string };
-  label: string;
-  value: string;
-}) {
-  return (
-    <View>
-      <Text style={[styles.label, { color: colors.textMuted }]}>{label}</Text>
-      <Text style={[styles.value, { color: colors.text }]}>{value}</Text>
-    </View>
-  );
-}
-
-function MenuRow({
-  colors,
-  icon,
-  label,
-  onPress,
-}: {
-  colors: { primary: string; primarySoft: string; text: string; textMuted: string; border: string };
-  icon: FaName;
-  label: string;
-  onPress: () => void;
-}) {
-  return (
-    <Pressable
-      style={[styles.menuRow, { borderBottomColor: colors.border }]}
-      onPress={onPress}
-    >
-      <View style={[styles.menuIcon, { backgroundColor: colors.primarySoft }]}>
-        <Icon name={icon} size="md" color={colors.primary} />
-      </View>
-      <Text style={[styles.menuLabel, { color: colors.text }]}>{label}</Text>
-      <Text style={{ color: colors.textMuted, fontSize: 22, fontWeight: '300' }}>›</Text>
-    </Pressable>
-  );
-}
-
-function Chip({
-  colors,
-  label,
-  active,
-  onPress,
-}: {
-  colors: { primary: string; surface: string; border: string; text: string; textSecondary: string; background: string };
-  label: string;
-  active: boolean;
-  onPress: () => void;
-}) {
-  return (
-    <Pressable
-      onPress={onPress}
-      style={[
-        styles.chip,
-        {
-          backgroundColor: active ? colors.primary : colors.background,
-          borderColor: active ? colors.primary : colors.border,
-        },
-      ]}
-    >
-      <Text style={{ fontWeight: '700', color: active ? '#fff' : colors.textSecondary, fontSize: 13 }}>
-        {label}
-      </Text>
-    </Pressable>
-  );
-}
-
 const styles = StyleSheet.create({
-  title: { ...typography.title, marginBottom: spacing.lg },
-  hero: { flexDirection: 'row', alignItems: 'center', gap: 12, marginBottom: spacing.md },
-  name: { fontWeight: '800', fontSize: 18 },
-  meta: { marginTop: 2, fontSize: 12 },
-  block: { gap: 4 },
-  section: { ...typography.subtitle, marginTop: spacing.xl, marginBottom: spacing.sm },
-  menuCard: { paddingVertical: 4, paddingHorizontal: 4 },
-  menuRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 12,
-    paddingVertical: 14,
-    paddingHorizontal: 12,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-  },
-  menuIcon: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  menuLabel: { flex: 1, fontWeight: '700', fontSize: 15 },
-  settingLabel: { fontSize: 11, fontWeight: '700', paddingHorizontal: 12, paddingTop: 10 },
-  chipRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, paddingHorizontal: 12, paddingBottom: 12 },
-  chip: {
-    paddingHorizontal: 14,
-    paddingVertical: 8,
-    borderRadius: radii.pill,
-    borderWidth: 1,
-  },
-  label: { marginTop: 8, fontSize: 11, fontWeight: '700' },
-  value: { fontWeight: '600' },
-  msg: { marginTop: 10 },
-  logout: {
-    marginTop: 28,
-    alignItems: 'center',
-    flexDirection: 'row',
-    justifyContent: 'center',
-    gap: 8,
-    minHeight: 48,
-    borderRadius: radii.md,
-    borderWidth: 1,
-  },
-  logoutText: { fontWeight: '800' },
+  hero: { marginTop: 14, gap: 16 },
+  heroRow: { flexDirection: 'row', alignItems: 'center', gap: 16 },
+  heroInfo: { flex: 1 },
+  ring: { padding: 3, borderRadius: 44, borderWidth: 2, borderColor: GOLD },
+  camera: { position: 'absolute', right: -2, bottom: -2, width: 28, height: 28, borderRadius: 14, alignItems: 'center', justifyContent: 'center', backgroundColor: GOLD },
+  name: { color: '#FFFFFF', fontSize: 21, fontWeight: '800' },
+  email: { color: '#EFE3C2', fontSize: 13, marginTop: 2 },
+  badges: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 10 },
+  chip: { paddingHorizontal: 10, paddingVertical: 4, borderRadius: 20, backgroundColor: 'rgba(255,255,255,0.16)' },
+  chipSolid: { backgroundColor: GOLD },
+  chipText: { color: '#FFFFFF', fontSize: 11, fontWeight: '800', letterSpacing: 0.5 },
+  progress: { padding: 14, borderRadius: 16, backgroundColor: 'rgba(255,255,255,0.10)' },
+  progressTop: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10, marginBottom: 10 },
+  progressText: { flex: 1, color: '#FFFFFF', fontSize: 13, fontWeight: '700' },
+  editBtn: { paddingHorizontal: 12, paddingVertical: 7, borderRadius: 10, backgroundColor: GOLD },
+  editText: { color: EMERALD, fontSize: 12, fontWeight: '800' },
+  track: { height: 8, borderRadius: 4, overflow: 'hidden', backgroundColor: 'rgba(255,255,255,0.18)' },
+  fill: { height: 8, borderRadius: 4, backgroundColor: GOLD },
+  body: { padding: 16, gap: 12 },
+  card: { padding: 16, borderRadius: 20, elevation: 3 },
+  segment: { flexDirection: 'row', padding: 4, borderRadius: 16 },
+  option: { flex: 1, alignItems: 'center', paddingVertical: 11, borderRadius: 13 },
+  optionOn: { backgroundColor: EMERALD },
+  grid: { flexDirection: 'row', flexWrap: 'wrap', paddingHorizontal: 4, rowGap: 16 },
+  tile: { width: '25%', alignItems: 'center', gap: 6 },
+  circle: { width: 52, height: 52, borderRadius: 18, alignItems: 'center', justifyContent: 'center', backgroundColor: EMERALD },
+  tileText: { fontSize: 11, fontWeight: '700', textAlign: 'center', paddingHorizontal: 2 },
+  row: { flexDirection: 'row', alignItems: 'center', gap: 12 },
+  detail: { marginTop: 12, paddingTop: 12, borderTopWidth: 1 },
+  small: { width: 34, height: 34, borderRadius: 17, alignItems: 'center', justifyContent: 'center' },
+  call: { alignItems: 'center', paddingVertical: 16, borderRadius: 16, backgroundColor: EMERALD },
+  callText: { color: GOLD, fontWeight: '800', fontSize: 15 },
+  heading: { marginTop: 10, marginLeft: 6, fontSize: 11, fontWeight: '800', letterSpacing: 1.5 },
+  list: { paddingHorizontal: 14, borderRadius: 20, elevation: 2 },
+  item: { flexDirection: 'row', alignItems: 'center', gap: 14, paddingVertical: 14 },
+  itemText: { flex: 1, fontSize: 14, fontWeight: '700' },
+  line: { borderTopWidth: 1 },
+  box: { width: 38, height: 38, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
+  boxDark: { width: 38, height: 38, borderRadius: 12, alignItems: 'center', justifyContent: 'center', backgroundColor: EMERALD },
+  details: { marginBottom: 14, paddingHorizontal: 14, paddingVertical: 6, borderRadius: 14 },
+  pair: { flexDirection: 'row', justifyContent: 'space-between', gap: 16, paddingVertical: 8 },
+  pairValue: { flex: 1, textAlign: 'right', fontSize: 13, fontWeight: '700' },
+  lang: { flexDirection: 'row', padding: 3, borderRadius: 12 },
+  langOption: { paddingHorizontal: 12, paddingVertical: 7, borderRadius: 10 },
+  signOut: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 10, marginTop: 14, paddingVertical: 16, borderRadius: 20, elevation: 2 },
+  logout: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, paddingVertical: 15, borderRadius: 16, borderWidth: 1.5, marginTop: 12 },
 });

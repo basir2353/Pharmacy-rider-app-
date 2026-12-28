@@ -19,6 +19,7 @@ import { setAppCurrency, useCurrencyConfig } from '../lib/currency';
 import { formatMoney } from '../lib/orderStatus';
 import type { RiderEarnings } from '../types';
 import { radii, shadows, spacing, typography } from '../theme';
+import { EMERALD, FadeIn, GOLD, PageHeader } from '../components/premium';
 
 export function EarningsScreen() {
   const insets = useSafeAreaInsets();
@@ -105,165 +106,107 @@ export function EarningsScreen() {
   return (
     <ScrollView
       style={{ flex: 1, backgroundColor: colors.background }}
-      contentContainerStyle={{
-        paddingTop: insets.top + 8,
-        paddingBottom: 120,
-        paddingHorizontal: spacing.xl,
-      }}
+      contentContainerStyle={{ paddingBottom: 40 }}
       refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => void refresh()} />}
     >
-      <Text style={[typography.title, { color: colors.text }]}>{t('earnings.title')}</Text>
-      <Text style={{ color: colors.textMuted, marginTop: 6, lineHeight: 18, fontSize: 12 }}>
-        {t('earnings.sub')}
-      </Text>
-      <Text style={{ color: colors.textMuted, marginTop: 4, lineHeight: 18, fontSize: 12 }}>
-        {t('earnings.deliveryFeesNote')}
-      </Text>
-      <Text style={{ color: colors.textMuted, marginTop: 4, lineHeight: 18, fontSize: 12 }}>
-        {data?.codNote || t('earnings.codNote')}
-      </Text>
+      <PageHeader title={t('earnings.title')}>
+        <Text style={styles.heroLabel}>{t('earnings.fees')}</Text>
+        <Text style={styles.heroValue}>{formatMoney(data?.associatedDeliveryFees ?? 0)}</Text>
+        <Text style={styles.heroNote}>{t('earnings.deliveryFeesNote')}</Text>
+      </PageHeader>
 
-      <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginVertical: 12 }}>
-        <View style={styles.chips}>
-          {ranges.map((item) => {
-            const on = range === item.id;
-            return (
-              <Pressable
-                key={item.id}
-                style={[
-                  styles.chip,
-                  {
-                    backgroundColor: on ? colors.primary : colors.surface,
-                    borderColor: on ? colors.primary : colors.border,
-                  },
-                ]}
-                onPress={() => setRange(item.id)}
-              >
-                <Text style={{ fontWeight: '700', fontSize: 12, color: on ? '#fff' : colors.textSecondary }}>
-                  {item.label}
-                </Text>
-              </Pressable>
-            );
-          })}
-        </View>
+      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chips}>
+        {ranges.map((item) => {
+          const on = range === item.id;
+          return (
+            <Pressable key={item.id} onPress={() => setRange(item.id)} style={[styles.chip, { backgroundColor: on ? EMERALD : colors.surface }]}>
+              <Text style={{ fontWeight: '800', fontSize: 12, color: on ? GOLD : colors.textSecondary }}>{item.label}</Text>
+            </Pressable>
+          );
+        })}
       </ScrollView>
 
-      {range === 'custom' ? (
-        <Card style={{ marginBottom: 12, gap: 8, backgroundColor: colors.surface }}>
-          <Text style={{ fontSize: 12, fontWeight: '700', color: colors.textMuted }}>From (YYYY-MM-DD)</Text>
-          <TextInput
-            style={[
-              styles.input,
-              { color: colors.text, borderColor: colors.border, backgroundColor: colors.background },
-            ]}
-            value={from}
-            onChangeText={setFrom}
-            placeholder="2026-12-01"
-            placeholderTextColor={colors.textMuted}
-          />
-          <Text style={{ fontSize: 12, fontWeight: '700', color: colors.textMuted }}>To (YYYY-MM-DD)</Text>
-          <TextInput
-            style={[
-              styles.input,
-              { color: colors.text, borderColor: colors.border, backgroundColor: colors.background },
-            ]}
-            value={to}
-            onChangeText={setTo}
-            placeholder="2026-12-03"
-            placeholderTextColor={colors.textMuted}
-          />
-          <Pressable
-            style={[styles.apply, { backgroundColor: colors.primary }]}
-            onPress={() => void refresh()}
-          >
-            <Text style={styles.applyText}>{t('earnings.apply')}</Text>
-          </Pressable>
-        </Card>
-      ) : null}
-
-      {error ? <Text style={{ color: colors.danger, fontWeight: '600', marginBottom: 8 }}>{error}</Text> : null}
-
-      <View style={styles.grid}>
-        {summary.map((row) => (
-          <View
-            key={row.label}
-            style={[styles.metric, shadows.card, { backgroundColor: colors.surface }]}
-          >
-            <Text style={{ color: colors.textSecondary, fontSize: 11, fontWeight: '700' }}>{row.label}</Text>
-            <Text style={{ marginTop: 6, fontSize: 16, fontWeight: '800', color: colors.text }}>{row.value}</Text>
+      <View style={styles.body}>
+        {range === 'custom' ? (
+          <View style={[styles.card, shadows.card, { backgroundColor: colors.surface, gap: 8 }]}>
+            {([['From (YYYY-MM-DD)', from, setFrom], ['To (YYYY-MM-DD)', to, setTo]] as const).map(([label, value, set]) => (
+              <TextInput
+                key={label}
+                style={[styles.input, { color: colors.text, borderColor: colors.border }]}
+                value={value}
+                onChangeText={set}
+                placeholder={label}
+                placeholderTextColor={colors.textMuted}
+              />
+            ))}
+            <Pressable style={styles.apply} onPress={() => void refresh()}>
+              <Text style={{ color: GOLD, fontWeight: '800' }}>{t('earnings.apply')}</Text>
+            </Pressable>
           </View>
-        ))}
-      </View>
+        ) : null}
 
-      {data?.missingRequirements?.length ? (
-        <Card style={{ marginTop: 12, backgroundColor: colors.surface }}>
-          <Text style={{ color: colors.textSecondary, fontWeight: '700' }}>{t('earnings.missing')}</Text>
-          {data.missingRequirements.map((item) => (
-            <Text key={item} style={{ color: colors.textSecondary, marginTop: 4, fontSize: 13 }}>
-              · {item}
-            </Text>
-          ))}
-        </Card>
-      ) : null}
+        {error ? <Text style={{ color: colors.danger, fontWeight: '600' }}>{error}</Text> : null}
 
-      <Text style={[typography.subtitle, { color: colors.textSecondary, marginTop: 16, marginBottom: 8 }]}>
-        {t('earnings.breakdown')}
-      </Text>
-      {(data?.deliveries || []).length === 0 ? (
-        <Card style={{ backgroundColor: colors.surface }}>
-          <Text style={{ color: colors.textSecondary }}>{t('earnings.empty')}</Text>
-        </Card>
-      ) : (
-        data?.deliveries.map((row) => (
-          <Card
-            key={`${row.orderNumber}-${row.deliveredAt}`}
-            style={{ marginBottom: 8, backgroundColor: colors.surface }}
-          >
-            <View style={styles.rowTop}>
-              <Text style={{ fontWeight: '800', color: colors.text }}>{row.orderNumber}</Text>
-              <Text style={{ fontWeight: '800', color: colors.primary }}>{formatMoney(row.deliveryFee)}</Text>
+        <FadeIn>
+          <View style={styles.grid}>
+            {summary.slice(1).map((row) => (
+              <View key={row.label} style={[styles.metric, shadows.card, { backgroundColor: colors.surface }]}>
+                <Text style={{ color: colors.textSecondary, fontSize: 11, fontWeight: '700' }}>{row.label}</Text>
+                <Text style={{ marginTop: 6, fontSize: 17, fontWeight: '800', color: colors.text }}>{row.value}</Text>
+              </View>
+            ))}
+          </View>
+        </FadeIn>
+
+        {data?.missingRequirements?.length ? (
+          <View style={[styles.card, { backgroundColor: colors.warningSoft }]}>
+            <Text style={{ color: colors.text, fontWeight: '800' }}>{t('earnings.missing')}</Text>
+            {data.missingRequirements.map((item) => (
+              <Text key={item} style={{ color: colors.textSecondary, marginTop: 4, fontSize: 13 }}>- {item}</Text>
+            ))}
+          </View>
+        ) : null}
+
+        <Text style={[styles.section, { color: colors.text }]}>{t('earnings.breakdown')}</Text>
+        {(data?.deliveries || []).length === 0 ? (
+          <View style={[styles.card, shadows.card, { backgroundColor: colors.surface }]}>
+            <Text style={{ color: colors.textSecondary }}>{t('earnings.empty')}</Text>
+          </View>
+        ) : (
+          data?.deliveries.map((row) => (
+            <View key={row.orderNumber + row.deliveredAt} style={[styles.card, shadows.card, { backgroundColor: colors.surface }]}>
+              <View style={styles.between}>
+                <Text style={{ fontWeight: '800', color: colors.text }}>{row.orderNumber}</Text>
+                <Text style={{ fontWeight: '800', color: colors.primary }}>{formatMoney(row.deliveryFee)}</Text>
+              </View>
+              <Text style={{ marginTop: 4, color: colors.textSecondary, fontSize: 12 }}>
+                {row.customerName}
+                {row.deliveredAt ? ' | ' + new Date(row.deliveredAt).toLocaleString() : ''}
+              </Text>
+              <Text style={{ marginTop: 4, color: colors.textMuted, fontSize: 12 }}>
+                Fee status: {row.paymentStatus.replace(/_/g, ' ')} | COD {formatMoney(row.codCollected)}
+              </Text>
             </View>
-            <Text style={{ marginTop: 4, color: colors.textSecondary, fontSize: 12 }}>
-              {row.customerName}
-              {row.deliveredAt ? ` · ${new Date(row.deliveredAt).toLocaleString()}` : ''}
-            </Text>
-            <Text style={{ marginTop: 4, color: colors.textSecondary, fontSize: 12 }}>
-              Fee status: {row.paymentStatus.replace(/_/g, ' ')} · COD {formatMoney(row.codCollected)}
-            </Text>
-          </Card>
-        ))
-      )}
+          ))
+        )}
+        <Text style={{ color: colors.textMuted, fontSize: 11, lineHeight: 16 }}>{data?.codNote || t('earnings.codNote')}</Text>
+      </View>
     </ScrollView>
   );
 }
 
 const styles = StyleSheet.create({
-  chips: { flexDirection: 'row', gap: 8 },
-  chip: {
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-    borderRadius: radii.pill,
-    borderWidth: 1,
-  },
-  input: {
-    borderWidth: 1,
-    borderRadius: radii.md,
-    paddingHorizontal: 12,
-    paddingVertical: 10,
-  },
-  apply: {
-    marginTop: 4,
-    borderRadius: radii.md,
-    paddingVertical: 12,
-    alignItems: 'center',
-  },
-  applyText: { color: '#fff', fontWeight: '800' },
+  heroLabel: { marginTop: 18, color: '#F7EFD9', fontSize: 12, fontWeight: '700' },
+  heroValue: { color: '#FFFFFF', fontSize: 38, fontWeight: '800' },
+  heroNote: { color: '#D6CBA8', fontSize: 11, marginTop: 4, lineHeight: 16 },
+  chips: { paddingHorizontal: 16, paddingVertical: 14, gap: 8 },
+  chip: { paddingHorizontal: 16, paddingVertical: 10, borderRadius: 999 },
+  body: { paddingHorizontal: 16, gap: 12 },
+  card: { borderRadius: 20, padding: 16 },
+  input: { borderWidth: 1.5, borderRadius: 14, paddingHorizontal: 12, paddingVertical: 10 },
+  apply: { alignItems: 'center', paddingVertical: 13, borderRadius: 14, backgroundColor: EMERALD },
   grid: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
-  metric: {
-    width: '48%',
-    flexGrow: 1,
-    borderRadius: radii.md,
-    padding: 12,
-  },
-  rowTop: { flexDirection: 'row', justifyContent: 'space-between' },
+  metric: { width: '47%', flexGrow: 1, borderRadius: 18, padding: 14 },
+  section: { fontSize: 16, fontWeight: '800', marginTop: 8 },
+  between: { flexDirection: 'row', justifyContent: 'space-between' },
 });

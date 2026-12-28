@@ -1,0 +1,285 @@
+import { Switch } from 'react-native';
+import React, { useEffect, useState } from 'react';
+import { Linking, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { useNavigation } from '@react-navigation/native';
+import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+
+import { Icon, type FaName } from '../components/Icon';
+import { Avatar, Card, ConfirmDialog, OnlineToggle, PrimaryButton } from '../components/ui';
+import { useAuth } from '../context/AuthContext';
+import { useI18n } from '../context/I18nContext';
+import { useOnline, type AvailabilityMode } from '../context/OnlineContext';
+import { useTheme } from '../context/ThemeContext';
+import { EMERALD, FadeIn, GOLD, GoldButton, PageHeader, PInput } from '../components/premium';
+import { resolveMediaUrl, setRiderAvailability } from '../lib/api';
+import { getPushSetupStatus } from '../lib/pushNotifications';
+import {
+  getGpsSnapshot,
+  pingRiderGpsNow,
+  subscribeGps,
+  type GpsSnapshot,
+} from '../lib/riderGps';
+import type { AppStackParamList } from '../navigation/types';
+import { radii, spacing, typography } from '../theme';
+
+export function ProfileScreen() {
+  const insets = useSafeAreaInsets();
+  const navigation = useNavigation<NativeStackNavigationProp<AppStackParamList>>();
+  const { rider, user, refreshProfile, signOut } = useAuth();
+  const { t, language, setLanguage } = useI18n();
+  const { colors, themeMode, setThemeMode, isDark } = useTheme();
+  const { online, mode, setMode, setOnline } = useOnline();
+  const [msg, setMsg] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [logoutOpen, setLogoutOpen] = useState(false);
+  const [loggingOut, setLoggingOut] = useState(false);
+  const [offlineOpen, setOfflineOpen] = useState(false);
+  const [breakOpen, setBreakOpen] = useState(false);
+  const [pendingMode, setPendingMode] = useState<AvailabilityMode | null>(null);
+  const [gps, setGps] = useState<GpsSnapshot>(getGpsSnapshot());
+  const pushStatus = getPushSetupStatus();
+  const [open, setOpen] = useState('contact');
+  const photo = resolveMediaUrl(rider?.profilePhoto);
+  const storePhone = rider?.storePhone || '';
+
+  useEffect(() => {
+    void refreshProfile().catch(() => undefined);
+  }, [refreshProfile]);
+
+  useEffect(() => subscribeGps(setGps), []);
+
+  const pingGps = async () => {
+    setBusy(true);
+    setMsg('');
+    try {
+      // Manual ping uses the shared GPS loop (same POST /rider/location contract).
+      await pingRiderGpsNow(true);
+      const snap = getGpsSnapshot();
+      if (snap.lastSentAt) {
+        setMsg(`Location updated at ${new Date(snap.lastSentAt).toLocaleTimeString()}`);
+      } else {
+        setMsg(snap.message || 'GPS update failed');
+      }
+      // Do not flip availability — a manual GPS ping must not make an offline rider assignable.
+    } catch (err) {
+      setMsg(err instanceof Error ? err.message : 'GPS update failed');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const confirmLogout = async () => {
+    setLoggingOut(true);
+    try {
+      // Go offline before token clear so auto-assign stops seeing this rider.
+      try {
+        await setRiderAvailability({ online: false, onBreak: false });
+      } catch {
+        /* still sign out locally */
+      }
+      await signOut();
+      setLogoutOpen(false);
+    } catch (err) {
+      setMsg(err instanceof Error ? err.message : 'Could not log out');
+      setLoggingOut(false);
+    }
+  };
+
+  const requestMode = (next: AvailabilityMode) => {
+    if (next === 'offline' && mode !== 'offline') {
+      setPendingMode('offline');
+      setOfflineOpen(true);
+      return;
+    }
+    if (next === 'break' && mode !== 'break') {
+      setPendingMode('break');
+      setBreakOpen(true);
+      return;
+    }
+    setMode(next);
+  };
+
+  const card = [styles.card, { backgroundColor: colors.surface }];
+  const strong = { color: colors.text, fontWeight: '800' as const };
+  const muted = { color: colors.textSecondary, fontSize: 12 };
+  const filled = [rider?.phone, rider?.email, rider?.address, rider?.vehicle, rider?.vehicleRegistration, rider?.emergencyContact, rider?.emergencyPhone, photo];
+  const percent = Math.round((filled.filter(Boolean).length / filled.length) * 100);
+
+  const menu: [string, string, () => void][] = [
+    ['user-edit', t('profile.edit'), () => navigation.navigate('EditProfile')],
+    ['business-time', 'Duty shift', () => navigation.navigate('Shift')],
+    ['route', 'Smart route', () => navigation.navigate('RouteOptimize')],
+    ['history', t('profile.history'), () => navigation.navigate('DeliveryHistory')],
+    ['coins', t('profile.cod'), () => navigation.navigate('CodCash')],
+    ['chart-bar', t('profile.dailySummary'), () => navigation.navigate('DailySummary')],
+    ['bell', t('profile.notifications'), () => navigation.navigate('Notifications')],
+    ['life-ring', t('profile.support'), () => navigation.navigate('Support')],
+  ];
+
+  const groups: [string, string, [string, string, string | undefined | null][]][] = [
+    ['contact', 'Contact details', [
+      ['phone', 'Phone', rider?.phone],
+      ['envelope', 'Email', rider?.email || user?.email],
+      ['map-marker', 'Address', rider?.address],
+      ['ambulance', 'Emergency contact', [rider?.emergencyContact, rider?.emergencyPhone].filter(Boolean).join(' | ')],
+    ]],
+    ['vehicle', 'Vehicle and documents', [
+      ['motorcycle', 'Vehicle', rider?.vehicle],
+      ['id-card', 'Registration', rider?.vehicleRegistration],
+      ['file-image', 'Documents', rider?.documents?.status?.replace(/_/g, ' ') || 'incomplete'],
+    ]],
+    ['store', 'Pharmacy', [
+      ['store', 'Pharmacy', rider?.storeName],
+      ['map-marker', 'Store address', rider?.storeAddress],
+      ['phone', 'Store phone', storePhone],
+      ['calendar', 'Joined', rider?.joinedAt ? new Date(rider.joinedAt).toLocaleDateString() : ''],
+    ]],
+    ['system', 'GPS and notifications', [
+      ['crosshairs', 'Live GPS', gps.status.replace(/_/g, ' ')],
+      ['bell', 'Push', pushStatus.permissionDenied ? 'Permission denied' : pushStatus.tokenRegistered ? 'Active' : 'In-app inbox only'],
+    ]],
+  ];
+
+  return (
+    <ScrollView style={{ flex: 1, backgroundColor: colors.background }} contentContainerStyle={{ paddingBottom: 40 }}>
+      <PageHeader title={t('profile.title')}>
+        <View style={styles.hero}>
+          <Pressable style={styles.ring} onPress={() => navigation.navigate('EditProfile')}>
+            <Avatar name={rider?.name || 'Rider'} uri={photo || undefined} size={88} />
+            <View style={styles.camera}>
+              <Icon name={'camera' as FaName} size="sm" color={EMERALD} />
+            </View>
+          </Pressable>
+          <Text style={styles.name}>{rider?.name || 'Rider'}</Text>
+          <Text style={styles.email}>{user?.email || rider?.email || '-'}</Text>
+          <Text style={styles.badge}>
+            {(rider?.approvalStatus || 'pending').replace(/_/g, ' ').toUpperCase()} | {rider?.active ? 'ACTIVE' : 'INACTIVE'}
+          </Text>
+          <View style={styles.track}>
+            <View style={[styles.fill, { width: `${percent}%` }]} />
+          </View>
+          <Text style={styles.percent}>Profile {percent}% complete</Text>
+        </View>
+      </PageHeader>
+
+      <View style={styles.body}>
+        <FadeIn>
+          <View style={card}>
+            <Text style={[strong, { marginBottom: 12 }]}>Availability</Text>
+            <View style={[styles.segment, { backgroundColor: colors.background }]}>
+              {(['online', 'break', 'offline'] as const).map((item) => (
+                <Pressable key={item} onPress={() => requestMode(item)} style={[styles.option, mode === item && styles.optionOn]}>
+                  <Text style={{ fontSize: 12, fontWeight: '800', color: mode === item ? GOLD : colors.textSecondary }}>
+                    {t('availability.' + item as Parameters<typeof t>[0])}
+                  </Text>
+                </Pressable>
+              ))}
+            </View>
+          </View>
+        </FadeIn>
+
+        <FadeIn index={1}>
+          <View style={[card, styles.grid]}>
+            {menu.map(([icon, label, go]) => (
+              <Pressable key={label} style={styles.tile} onPress={go}>
+                <View style={styles.circle}>
+                  <Icon name={icon as FaName} size="lg" color={GOLD} />
+                </View>
+                <Text style={[styles.tileText, { color: colors.text }]} numberOfLines={2}>{label}</Text>
+              </Pressable>
+            ))}
+          </View>
+        </FadeIn>
+
+        {groups.map(([id, title, rows], i) => (
+          <FadeIn key={id} index={i + 2}>
+            <View style={card}>
+              <Pressable style={styles.row} onPress={() => setOpen(open === id ? '' : id)}>
+                <Text style={[strong, { flex: 1 }]}>{title}</Text>
+                <Icon name={open === id ? 'chevron-up' : 'chevron-down'} size="md" color={colors.textMuted} />
+              </Pressable>
+              {open === id
+                ? rows.map(([icon, label, value]) => (
+                    <View key={label} style={[styles.row, styles.detail, { borderTopColor: colors.border }]}>
+                      <View style={[styles.small, { backgroundColor: colors.primarySoft }]}>
+                        <Icon name={icon as FaName} size="sm" color={colors.primary} />
+                      </View>
+                      <View style={{ flex: 1 }}>
+                        <Text style={{ color: colors.textMuted, fontSize: 11 }}>{label}</Text>
+                        <Text style={{ color: colors.text, fontWeight: '700' }}>{value || '-'}</Text>
+                      </View>
+                    </View>
+                  ))
+                : null}
+            </View>
+          </FadeIn>
+        ))}
+
+        <View style={card}>
+          <View style={styles.row}>
+            <Text style={[strong, { flex: 1 }]}>{t('profile.themeDark')}</Text>
+            <Switch value={isDark} onValueChange={(v) => setThemeMode(v ? 'dark' : 'light')} trackColor={{ false: '#D1D5DB', true: EMERALD }} thumbColor={isDark ? GOLD : '#FFFFFF'} />
+          </View>
+          <Text style={[muted, { marginTop: 12, marginBottom: 8 }]}>{t('profile.language')}</Text>
+          <View style={[styles.segment, { backgroundColor: colors.background }]}>
+            {([['en', 'English'], ['ur', '\u0627\u0631\u062F\u0648']] as const).map(([id, label]) => (
+              <Pressable key={id} onPress={() => setLanguage(id)} style={[styles.option, language === id && styles.optionOn]}>
+                <Text style={{ fontWeight: '800', color: language === id ? GOLD : colors.textSecondary }}>{label}</Text>
+              </Pressable>
+            ))}
+          </View>
+        </View>
+
+        {storePhone ? (
+          <Pressable style={styles.call} onPress={() => void Linking.openURL(`tel:${storePhone.replace(/\s+/g, '')}`)}>
+            <Text style={styles.callText}>{t('profile.callPharmacy')}</Text>
+          </Pressable>
+        ) : null}
+        <GoldButton label={t('profile.gpsPing')} loading={busy} onPress={() => void pingGps()} />
+        {msg ? <Text style={[muted, { textAlign: 'center' }]}>{msg}</Text> : null}
+        <Pressable style={[styles.logout, { borderColor: colors.danger }]} onPress={() => setLogoutOpen(true)}>
+          <Icon name="sign-out-alt" size="md" color={colors.danger} />
+          <Text style={{ color: colors.danger, fontWeight: '800' }}>{t('profile.logout')}</Text>
+        </Pressable>
+      </View>
+
+      <ConfirmDialog visible={logoutOpen} title={t('profile.logoutTitle')} message={t('profile.logoutBody')} confirmLabel={t('profile.logout')} cancelLabel={t('profile.cancel')} destructive busy={loggingOut}
+        onCancel={() => { if (!loggingOut) setLogoutOpen(false); }}
+        onConfirm={() => void confirmLogout()} />
+      <ConfirmDialog visible={offlineOpen} title={t('home.goOfflineTitle')} message={t('home.goOfflineBody')} confirmLabel={t('home.goOfflineConfirm')} cancelLabel={t('home.stayOnline')}
+        onCancel={() => { setOfflineOpen(false); setPendingMode(null); }}
+        onConfirm={() => { setOfflineOpen(false); setMode(pendingMode || 'offline'); setPendingMode(null); }} />
+      <ConfirmDialog visible={breakOpen} title={t('availability.onBreakTitle')} message={t('availability.onBreakBody')} confirmLabel={t('availability.break')} cancelLabel={t('profile.cancel')}
+        onCancel={() => { setBreakOpen(false); setPendingMode(null); }}
+        onConfirm={() => { setBreakOpen(false); setMode(pendingMode || 'break'); setPendingMode(null); }} />
+    </ScrollView>
+  );
+}
+
+const styles = StyleSheet.create({
+  hero: { alignItems: 'center', marginTop: 14 },
+  ring: { padding: 3, borderRadius: 52, borderWidth: 3, borderColor: GOLD },
+  camera: { position: 'absolute', right: -2, bottom: 2, width: 30, height: 30, borderRadius: 15, alignItems: 'center', justifyContent: 'center', backgroundColor: GOLD },
+  name: { marginTop: 10, color: '#FFFFFF', fontSize: 22, fontWeight: '800' },
+  email: { color: '#A9CFC3', fontSize: 12, marginTop: 2 },
+  badge: { marginTop: 8, color: GOLD, fontSize: 11, fontWeight: '800', letterSpacing: 1 },
+  track: { alignSelf: 'stretch', height: 7, marginTop: 14, borderRadius: 4, overflow: 'hidden', backgroundColor: 'rgba(255,255,255,0.18)' },
+  fill: { height: 7, backgroundColor: GOLD },
+  percent: { marginTop: 6, color: '#CFE8E0', fontSize: 11 },
+  body: { padding: 16, gap: 12 },
+  card: { padding: 16, borderRadius: 20, elevation: 3 },
+  segment: { flexDirection: 'row', padding: 4, borderRadius: 16 },
+  option: { flex: 1, alignItems: 'center', paddingVertical: 11, borderRadius: 13 },
+  optionOn: { backgroundColor: EMERALD },
+  grid: { flexDirection: 'row', flexWrap: 'wrap', paddingHorizontal: 4, rowGap: 16 },
+  tile: { width: '25%', alignItems: 'center', gap: 6 },
+  circle: { width: 52, height: 52, borderRadius: 18, alignItems: 'center', justifyContent: 'center', backgroundColor: EMERALD },
+  tileText: { fontSize: 11, fontWeight: '700', textAlign: 'center', paddingHorizontal: 2 },
+  row: { flexDirection: 'row', alignItems: 'center', gap: 12 },
+  detail: { marginTop: 12, paddingTop: 12, borderTopWidth: 1 },
+  small: { width: 34, height: 34, borderRadius: 17, alignItems: 'center', justifyContent: 'center' },
+  call: { alignItems: 'center', paddingVertical: 16, borderRadius: 16, backgroundColor: EMERALD },
+  callText: { color: GOLD, fontWeight: '800', fontSize: 15 },
+  logout: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, paddingVertical: 15, borderRadius: 16, borderWidth: 1.5, marginTop: 12 },
+});

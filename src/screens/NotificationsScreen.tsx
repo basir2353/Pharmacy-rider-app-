@@ -12,6 +12,9 @@ import { useFocusEffect, useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { Icon } from '../components/Icon';
+import { EMERALD, GOLD } from '../components/premium';
+import { StatusBar } from 'react-native';
 import { useI18n } from '../context/I18nContext';
 import { useTheme } from '../context/ThemeContext';
 import { loadRiderNotifications, markRiderNotificationsRead } from '../lib/api';
@@ -115,8 +118,9 @@ export function NotificationsScreen() {
   ];
 
   return (
-    <View style={{ flex: 1, backgroundColor: colors.background, paddingTop: insets.top + 8 }}>
-      <View style={styles.header}>
+    <View style={{ flex: 1, backgroundColor: colors.background }}>
+      <StatusBar barStyle="light-content" />
+      <View style={[styles.header, { paddingTop: insets.top + 12 }]}>
         <Pressable
           onPress={() => navigation.goBack()}
           hitSlop={8}
@@ -124,9 +128,9 @@ export function NotificationsScreen() {
           accessibilityLabel={t('common.back')}
           style={styles.backBtn}
         >
-          <Text style={{ color: colors.primary, fontWeight: '700', fontSize: 18 }}>←</Text>
+          <Icon name={'arrow-left' as any} size="md" color={GOLD} />
         </Pressable>
-        <Text style={[typography.title, { color: colors.text, fontSize: 20, flex: 1 }]}>
+        <Text style={[typography.title, { color: '#FFFFFF', fontSize: 20, flex: 1 }]}>
           Activity Center
         </Text>
         <Pressable
@@ -136,20 +140,20 @@ export function NotificationsScreen() {
               .catch((err) => setError(err instanceof Error ? err.message : t('common.error')))
           }
         >
-          <Text style={{ color: colors.primary, fontWeight: '700', fontSize: 12 }}>
+          <Text style={{ color: GOLD, fontWeight: '700', fontSize: 12 }}>
             {t('notifications.markAll')} ({unread})
           </Text>
         </Pressable>
       </View>
 
       <Text style={[styles.hubIntro, { color: colors.textSecondary }]}>
-        Assignment, pickup, delivery, COD and GPS alerts from the rider inbox and FCM. Opening an
-        order only works when Backend marks it accessible to you.
+        Your delivery, COD and GPS alerts.
       </Text>
 
       <ScrollView
         horizontal
         showsHorizontalScrollIndicator={false}
+        style={styles.filterBar}
         contentContainerStyle={styles.filterRow}
       >
         {filters.map((entry) => (
@@ -158,13 +162,13 @@ export function NotificationsScreen() {
             style={[
               styles.filterChip,
               { borderColor: colors.border, backgroundColor: colors.surface },
-              filter === entry.key && { borderColor: colors.primary, backgroundColor: colors.primarySoft },
+              filter === entry.key && { borderColor: EMERALD, backgroundColor: EMERALD },
             ]}
             onPress={() => setFilter(entry.key)}
           >
             <Text
               style={{
-                color: filter === entry.key ? colors.primary : colors.textSecondary,
+                color: filter === entry.key ? '#FFFFFF' : colors.textSecondary,
                 fontWeight: '700',
                 fontSize: 12,
               }}
@@ -181,9 +185,14 @@ export function NotificationsScreen() {
         contentContainerStyle={{ padding: spacing.xl, paddingBottom: 40 }}
         refreshControl={<RefreshControl refreshing={loading} onRefresh={() => void refresh()} />}
         ListEmptyComponent={
-          <Text style={{ textAlign: 'center', color: colors.textMuted, marginTop: 48 }}>
-            {error || t('notifications.empty')}
-          </Text>
+          <View style={styles.empty}>
+            <View style={[styles.emptyIcon, { backgroundColor: colors.primarySoft }]}>
+              <Icon name="bell" size="hero" color={colors.primary} />
+            </View>
+            <Text style={{ textAlign: 'center', color: colors.textSecondary, fontWeight: '700' }}>
+              {error || t('notifications.empty')}
+            </Text>
+          </View>
         }
         renderItem={({ item }) => (
           <Pressable
@@ -220,24 +229,19 @@ export function NotificationsScreen() {
 }
 
 const styles = StyleSheet.create({
-  header: {
-    paddingHorizontal: spacing.xl,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.sm,
-    marginBottom: spacing.sm,
-  },
-  backBtn: {
-    paddingVertical: 4,
-    paddingRight: 4,
-  },
+  header: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 16, paddingBottom: 18, backgroundColor: EMERALD, borderBottomLeftRadius: 28, borderBottomRightRadius: 28, marginBottom: 12 },
+  backBtn: { width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center', backgroundColor: 'rgba(255,255,255,0.12)' },
   hubIntro: {
     paddingHorizontal: spacing.xl,
     fontSize: 12,
     lineHeight: 17,
     marginBottom: spacing.sm,
   },
+  filterBar: { flexGrow: 0 },
+  empty: { alignItems: 'center', gap: 14, marginTop: 64 },
+  emptyIcon: { width: 88, height: 88, borderRadius: 44, alignItems: 'center', justifyContent: 'center' },
   filterRow: {
+    alignItems: 'center',
     paddingHorizontal: spacing.xl,
     gap: 8,
     paddingBottom: spacing.sm,

@@ -14,6 +14,8 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Card } from '../components/ui';
 import { useI18n } from '../context/I18nContext';
 import { useTheme } from '../context/ThemeContext';
+import { Icon, type FaName } from '../components/Icon';
+import { EMERALD, FadeIn, GOLD, PageHeader } from '../components/premium';
 import { loadRiderHistory } from '../lib/api';
 import { useCurrencyConfig } from '../lib/currency';
 import { formatMoney } from '../lib/orderStatus';
@@ -62,88 +64,67 @@ export function DeliveryHistoryScreen() {
     }, [refresh]),
   );
 
-  return (
-    <View style={[styles.screen, { paddingTop: insets.top + 8 }]}>
-      <View style={styles.header}>
-        <Pressable
-          onPress={() => navigation.goBack()}
-          hitSlop={8}
-          accessibilityRole="button"
-          accessibilityLabel={t('common.back')}
-          style={styles.backBtn}
-        >
-          <Text style={styles.backArrow}>←</Text>
-        </Pressable>
-        <Text style={styles.title}>{t('history.title')}</Text>
-        <View style={styles.headerSpacer} />
-      </View>
+  const delivered = items.filter((i) => i.status === 'delivered');
+  const fees = delivered.reduce((sum, i) => sum + Number(i.deliveryFee || 0), 0);
 
-      <View style={styles.chipBar}>
-        <ScrollView
-          horizontal
-          showsHorizontalScrollIndicator={false}
-          style={styles.chipScroll}
-          contentContainerStyle={styles.chips}
-        >
-          {FILTERS.map((filter) => {
-            const on = status === filter.id;
-            return (
-              <Pressable
-                key={filter.id}
-                style={[styles.chip, on && styles.chipOn]}
-                onPress={() => setStatus(filter.id)}
-              >
-                <Text style={[styles.chipText, on && styles.chipTextOn]}>{t(filter.labelKey)}</Text>
-              </Pressable>
-            );
-          })}
+  return (
+    <View style={styles.screen}>
+      <PageHeader title={t('history.title')} onBack={() => navigation.goBack()}>
+        <View style={styles.stats}>
+          {([[t('history.delivered'), String(delivered.length)], [t('history.fee'), formatMoney(fees)]] as const).map(([k, v]) => (
+            <View key={k} style={styles.stat}>
+              <Text style={styles.statValue}>{v}</Text>
+              <Text style={styles.statLabel}>{k}</Text>
+            </View>
+          ))}
+        </View>
+      </PageHeader>
+
+      <View>
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chips}>
+          {FILTERS.map((f) => (
+            <Pressable key={f.id} onPress={() => setStatus(f.id)} style={[styles.chip, status === f.id && styles.chipOn]}>
+              <Text style={[styles.chipText, status === f.id && styles.chipTextOn]}>{t(f.labelKey)}</Text>
+            </Pressable>
+          ))}
         </ScrollView>
       </View>
 
       <ScrollView
-        style={styles.list}
-        contentContainerStyle={styles.listContent}
+        style={{ flex: 1 }}
+        contentContainerStyle={styles.list}
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => void refresh()} />}
       >
         {error ? <Text style={styles.error}>{error}</Text> : null}
         {items.length === 0 ? (
-          <Card style={{ backgroundColor: colors.surface }}>
-            <Text style={styles.empty}>{t('history.empty')}</Text>
-          </Card>
+          <View style={styles.empty}>
+            <View style={styles.emptyIcon}>
+              <Icon name={'history' as FaName} size="hero" color={colors.primary} />
+            </View>
+            <Text style={{ color: colors.textSecondary }}>{t('history.empty')}</Text>
+          </View>
         ) : (
-          items.map((item) => (
-            <Pressable
-              key={`${item.orderNumber}-${item.status}-${item.updatedAt}`}
-              onPress={() => {
-                if (item.status !== 'rejected') {
-                  navigation.navigate('OrderDetail', { number: item.orderNumber });
-                }
-              }}
-            >
-              <Card style={[styles.card, { backgroundColor: colors.surface }]}>
-                <View style={styles.rowTop}>
-                  <Text style={styles.orderId}>{item.orderNumber}</Text>
-                  <View style={styles.statusPill}>
-                    <Text style={styles.status}>{item.status.replace(/_/g, ' ')}</Text>
-                  </View>
+          items.map((item, i) => (
+            <FadeIn key={item.orderNumber + item.status + item.updatedAt} index={i}>
+              <Pressable
+                style={styles.card}
+                onPress={() => {
+                  if (item.status !== 'rejected') navigation.navigate('OrderDetail', { number: item.orderNumber });
+                }}
+              >
+                <View style={styles.between}>
+                  <Text style={styles.id}>{item.orderNumber}</Text>
+                  <Text style={styles.pill}>{item.status.replace(/_/g, ' ')}</Text>
                 </View>
                 <Text style={styles.customer}>{item.customerName}</Text>
-                <Text style={styles.meta} numberOfLines={2}>
-                  {item.addressLine || '—'}
-                </Text>
-                <View style={styles.footerRow}>
-                  <Text style={styles.meta}>
-                    {item.deliveredAt
-                      ? new Date(item.deliveredAt).toLocaleString()
-                      : new Date(item.createdAt).toLocaleString()}
-                  </Text>
-                  <Text style={styles.fee}>
-                    {t('history.fee')} {formatMoney(item.deliveryFee)}
-                  </Text>
+                <Text style={styles.meta} numberOfLines={2}>{item.addressLine || '-'}</Text>
+                <View style={styles.footer}>
+                  <Text style={styles.meta}>{new Date(item.deliveredAt || item.createdAt).toLocaleString()}</Text>
+                  <Text style={styles.fee}>{formatMoney(item.deliveryFee)}</Text>
                 </View>
                 {item.reason ? <Text style={styles.reason}>{item.reason}</Text> : null}
-              </Card>
-            </Pressable>
+              </Pressable>
+            </FadeIn>
           ))
         )}
       </ScrollView>
@@ -154,67 +135,27 @@ export function DeliveryHistoryScreen() {
 function createStyles(colors: AppColors) {
   return StyleSheet.create({
     screen: { flex: 1, backgroundColor: colors.background },
-    header: {
-      paddingHorizontal: spacing.xl,
-      flexDirection: 'row',
-      alignItems: 'center',
-      marginBottom: spacing.sm,
-    },
-    backBtn: { paddingVertical: 4, paddingRight: 8, width: 40 },
-    backArrow: { color: colors.primary, fontWeight: '700', fontSize: 18 },
-    title: { ...typography.title, fontSize: 18, color: colors.text, flex: 1, textAlign: 'center' },
-    headerSpacer: { width: 40 },
-    chipBar: {
-      flexGrow: 0,
-      flexShrink: 0,
-      marginBottom: spacing.sm,
-    },
-    chipScroll: {
-      flexGrow: 0,
-    },
-    chips: {
-      paddingHorizontal: spacing.xl,
-      alignItems: 'center',
-      gap: 8,
-      paddingVertical: 2,
-    },
-    chip: {
-      height: 34,
-      paddingHorizontal: 14,
-      borderRadius: radii.pill,
-      backgroundColor: colors.surface,
-      borderWidth: 1,
-      borderColor: colors.border,
-      alignItems: 'center',
-      justifyContent: 'center',
-    },
-    chipOn: { backgroundColor: colors.primary, borderColor: colors.primary },
-    chipText: { fontWeight: '700', color: colors.textSecondary, fontSize: 12 },
-    chipTextOn: { color: '#fff' },
-    list: { flex: 1 },
-    listContent: { paddingHorizontal: spacing.xl, paddingBottom: 40 },
-    error: { color: colors.danger, marginBottom: 8, fontWeight: '600' },
-    empty: { color: colors.textSecondary },
-    card: { marginBottom: 10, ...shadows.card },
-    rowTop: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 8 },
-    orderId: { fontWeight: '800', color: colors.text, fontSize: 15 },
-    statusPill: {
-      paddingHorizontal: 8,
-      paddingVertical: 3,
-      borderRadius: radii.pill,
-      backgroundColor: colors.primarySoft || 'rgba(16,185,129,0.12)',
-    },
-    status: { color: colors.primary, fontWeight: '700', textTransform: 'capitalize', fontSize: 11 },
-    customer: { marginTop: 8, color: colors.text, fontWeight: '600', fontSize: 14 },
-    meta: { marginTop: 4, color: colors.textSecondary, fontSize: 13 },
-    footerRow: {
-      marginTop: 10,
-      flexDirection: 'row',
-      justifyContent: 'space-between',
-      alignItems: 'center',
-      gap: 8,
-    },
-    fee: { color: colors.text, fontWeight: '700', fontSize: 13 },
-    reason: { marginTop: 8, color: colors.warning, fontWeight: '600', fontSize: 12 },
+    stats: { flexDirection: 'row', gap: 10, marginTop: 18 },
+    stat: { flex: 1, alignItems: 'center', paddingVertical: 12, borderRadius: 16, backgroundColor: 'rgba(255,255,255,0.1)' },
+    statValue: { color: '#FFFFFF', fontSize: 20, fontWeight: '800' },
+    statLabel: { color: GOLD, fontSize: 11, fontWeight: '700', marginTop: 2 },
+    chips: { paddingHorizontal: 16, paddingVertical: 14, gap: 8 },
+    chip: { paddingHorizontal: 16, paddingVertical: 10, borderRadius: 999, backgroundColor: colors.surface },
+    chipOn: { backgroundColor: EMERALD },
+    chipText: { fontSize: 12, fontWeight: '800', color: colors.textSecondary },
+    chipTextOn: { color: GOLD },
+    list: { paddingHorizontal: 16, paddingBottom: 40 },
+    error: { color: colors.danger, marginBottom: 8, fontWeight: '700' },
+    empty: { alignItems: 'center', gap: 14, marginTop: 50 },
+    emptyIcon: { width: 110, height: 110, borderRadius: 55, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.primarySoft },
+    card: { padding: 16, marginBottom: 12, borderRadius: 20, backgroundColor: colors.surface, elevation: 3 },
+    between: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 8 },
+    id: { fontSize: 15, fontWeight: '800', color: colors.text },
+    pill: { paddingHorizontal: 10, paddingVertical: 4, borderRadius: 20, overflow: 'hidden', backgroundColor: colors.primarySoft, color: colors.primary, fontSize: 11, fontWeight: '800', textTransform: 'capitalize' },
+    customer: { marginTop: 8, color: colors.text, fontWeight: '700' },
+    meta: { marginTop: 4, color: colors.textSecondary, fontSize: 12 },
+    footer: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginTop: 12, paddingTop: 10, borderTopWidth: 1, borderTopColor: colors.border },
+    fee: { color: colors.primary, fontWeight: '800', fontSize: 15 },
+    reason: { marginTop: 8, color: colors.warning, fontWeight: '700', fontSize: 12 },
   });
 }

@@ -30,6 +30,7 @@ import {
 } from '../lib/orderStatus';
 import type { RiderOrder } from '../types';
 import { radii, shadows, spacing, typography } from '../theme';
+import { EMERALD, FadeIn, GOLD, PageHeader } from '../components/premium';
 import type { AppStackParamList, MainTabParamList } from '../navigation/types';
 
 type Nav = CompositeNavigationProp<
@@ -90,212 +91,89 @@ export function OrdersScreen() {
     return orders.filter(isActiveOrder);
   }, [orders, filter]);
 
-  return (
-    <View style={{ flex: 1, backgroundColor: colors.background, paddingTop: insets.top + 8 }}>
-      <View style={styles.header}>
-        <Pressable
-          onPress={() => navigation.navigate('Home')}
-          style={[
-            styles.backBtn,
-            { backgroundColor: colors.surface, borderColor: colors.border },
-          ]}
-          accessibilityRole="button"
-          accessibilityLabel={t('orders.backHome')}
-          hitSlop={8}
-        >
-          <Text style={{ fontSize: 18, color: colors.text, fontWeight: '600' }}>←</Text>
-        </Pressable>
-        <Text style={[styles.title, { color: colors.text }]}>{t('orders.title')}</Text>
-        <View style={styles.headerSpacer} />
-      </View>
+  const tabs: [Filter, string, number][] = [
+    ['all', t('orders.all'), counts.all],
+    ['progress', t('orders.inProgress'), counts.progress],
+    ['completed', t('orders.completed'), counts.completed],
+  ];
 
-      {/* Fixed-height strip prevents pill stretch inside nested ScrollView */}
-      <View style={styles.tabsWrap}>
-        <ScrollView
-          horizontal
-          showsHorizontalScrollIndicator={false}
-          style={styles.tabsScroll}
-          contentContainerStyle={styles.tabsContent}
-        >
-          <Tab
-            colors={colors}
-            label={`${t('orders.all')} (${counts.all})`}
-            active={filter === 'all'}
-            onPress={() => setFilter('all')}
-          />
-          <Tab
-            colors={colors}
-            label={`${t('orders.inProgress')} (${counts.progress})`}
-            active={filter === 'progress'}
-            onPress={() => setFilter('progress')}
-          />
-          <Tab
-            colors={colors}
-            label={`${t('orders.completed')} (${counts.completed})`}
-            active={filter === 'completed'}
-            onPress={() => setFilter('completed')}
-          />
-        </ScrollView>
-      </View>
+  return (
+    <View style={{ flex: 1, backgroundColor: colors.background }}>
+      <PageHeader title={t('orders.title')} onBack={() => navigation.navigate('Home')}>
+        <View style={styles.segment}>
+          {tabs.map(([id, label, count]) => (
+            <Pressable key={id} onPress={() => setFilter(id)} style={[styles.tab, filter === id && styles.tabOn]}>
+              <Text style={[styles.count, { color: filter === id ? EMERALD : '#FFFFFF' }]}>{count}</Text>
+              <Text style={[styles.tabText, { color: filter === id ? EMERALD : '#F7EFD9' }]} numberOfLines={1}>{label}</Text>
+            </Pressable>
+          ))}
+        </View>
+      </PageHeader>
 
       <FlatList
         data={visible}
         keyExtractor={(item) => item.number}
-        contentContainerStyle={{ padding: spacing.xl, paddingBottom: 120 }}
-        refreshControl={
-          <RefreshControl refreshing={refreshing} onRefresh={() => void refresh(true)} />
-        }
+        contentContainerStyle={{ padding: 16, paddingBottom: 40 }}
+        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => void refresh(true)} />}
         ListEmptyComponent={
-          <Text style={{ textAlign: 'center', color: colors.textMuted, marginTop: 48, paddingHorizontal: 20 }}>
-            {loading ? t('common.loading') : error || t('orders.empty')}
-          </Text>
+          <View style={styles.empty}>
+            <View style={[styles.emptyIcon, { backgroundColor: colors.primarySoft }]}>
+              <Icon name="cube" size="hero" color={colors.primary} />
+            </View>
+            <Text style={{ textAlign: 'center', color: colors.textSecondary }}>
+              {loading ? t('common.loading') : error || t('orders.empty')}
+            </Text>
+          </View>
         }
-        renderItem={({ item }) => {
-          const badge = statusBadge(item.status, colors, t);
-          return (
+        renderItem={({ item, index }) => (
+          <FadeIn index={index}>
             <Pressable
               style={[styles.card, shadows.card, { backgroundColor: colors.surface }]}
               onPress={() => navigation.navigate('OrderDetail', { number: item.number })}
             >
-              <View style={styles.idRow}>
-                <Text style={[styles.orderId, { color: colors.text }]} numberOfLines={1}>
-                  {item.number}
-                </Text>
-                <StatusBadge {...badge} />
+              <View style={styles.between}>
+                <Text style={[styles.id, { color: colors.text }]} numberOfLines={1}>{item.number}</Text>
+                <StatusBadge {...statusBadge(item.status, colors, t)} />
               </View>
-              <View style={styles.addrRow}>
-                <Icon name="map-marker" size="sm" color={colors.textMuted} />
-                <Text style={[styles.meta, { flex: 1, color: colors.textSecondary }]} numberOfLines={2}>
+              <View style={styles.address}>
+                <Icon name="map-marker" size="sm" color={GOLD} />
+                <Text style={{ flex: 1, color: colors.textSecondary, fontSize: 13 }} numberOfLines={2}>
                   {item.addressLine || item.storeAddress || t('orders.addressPending')}
                 </Text>
               </View>
               {item.deliveryDistanceKm != null ? (
-                <Text style={[styles.meta, { color: colors.textSecondary }]}>
-                  {t('orders.distance')} · {item.deliveryDistanceKm.toFixed(1)} km
+                <Text style={{ color: colors.textMuted, fontSize: 12, marginTop: 6 }}>
+                  {t('orders.distance')}: {item.deliveryDistanceKm.toFixed(1)} km
                 </Text>
               ) : null}
-              <View style={styles.cardFooter}>
+              <View style={[styles.footer, { borderTopColor: colors.border }]}>
                 <Text style={[styles.price, { color: colors.text }]}>{formatMoney(item.total)}</Text>
-                <PrimaryButton
-                  label={t('orders.viewDetails')}
-                  style={styles.detailsBtn}
-                  onPress={() => navigation.navigate('OrderDetail', { number: item.number })}
-                />
+                <View style={styles.view}>
+                  <Text style={styles.viewText}>{t('orders.viewDetails')}</Text>
+                </View>
               </View>
             </Pressable>
-          );
-        }}
+          </FadeIn>
+        )}
       />
     </View>
   );
 }
 
-function Tab({
-  colors,
-  label,
-  active,
-  onPress,
-}: {
-  colors: {
-    surface: string;
-    border: string;
-    primary: string;
-    primarySoft: string;
-    textSecondary: string;
-  };
-  label: string;
-  active: boolean;
-  onPress: () => void;
-}) {
-  return (
-    <Pressable
-      onPress={onPress}
-      style={[
-        styles.tab,
-        {
-          backgroundColor: active ? colors.primarySoft : colors.surface,
-          borderColor: active ? colors.primary : colors.border,
-        },
-      ]}
-    >
-      <Text
-        style={{
-          fontSize: 12,
-          fontWeight: active ? '800' : '600',
-          color: active ? colors.primary : colors.textSecondary,
-        }}
-        numberOfLines={1}
-      >
-        {label}
-      </Text>
-    </Pressable>
-  );
-}
-
 const styles = StyleSheet.create({
-  header: {
-    paddingHorizontal: spacing.xl,
-    paddingBottom: spacing.sm,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-  },
-  backBtn: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderWidth: 1,
-  },
-  headerSpacer: { width: 40 },
-  title: { ...typography.title, flex: 1, textAlign: 'center', fontSize: 20 },
-  tabsWrap: {
-    height: 44,
-    marginBottom: spacing.sm,
-  },
-  tabsScroll: {
-    flexGrow: 0,
-  },
-  tabsContent: {
-    paddingHorizontal: spacing.xl,
-    alignItems: 'center',
-    flexDirection: 'row',
-    gap: 8,
-    height: 44,
-  },
-  tab: {
-    height: 36,
-    paddingHorizontal: 14,
-    borderRadius: radii.pill,
-    borderWidth: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-    alignSelf: 'center',
-  },
-  card: {
-    borderRadius: radii.lg,
-    padding: spacing.lg,
-    marginBottom: spacing.md,
-  },
-  idRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 8,
-    marginBottom: 6,
-  },
-  orderId: { flex: 1, fontWeight: '800', fontSize: 16 },
-  meta: { fontSize: 12, marginTop: 2 },
-  addrRow: { flexDirection: 'row', alignItems: 'flex-start', gap: 6, marginTop: 2 },
-  cardFooter: {
-    marginTop: 12,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 12,
-    flexWrap: 'wrap',
-  },
-  price: { fontWeight: '800', fontSize: 16 },
-  detailsBtn: { paddingVertical: 10, paddingHorizontal: 14, minWidth: 120, flexGrow: 1, maxWidth: '100%' },
+  segment: { flexDirection: 'row', gap: 8, marginTop: 18 },
+  tab: { flex: 1, alignItems: 'center', paddingVertical: 10, borderRadius: 16, backgroundColor: 'rgba(255,255,255,0.1)' },
+  tabOn: { backgroundColor: GOLD },
+  count: { fontSize: 20, fontWeight: '800' },
+  tabText: { fontSize: 11, fontWeight: '700' },
+  empty: { alignItems: 'center', marginTop: 56, gap: 16, paddingHorizontal: 30 },
+  emptyIcon: { width: 110, height: 110, borderRadius: 55, alignItems: 'center', justifyContent: 'center' },
+  card: { borderRadius: 20, padding: 16, marginBottom: 12 },
+  between: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 8 },
+  id: { flex: 1, fontSize: 16, fontWeight: '800' },
+  address: { flexDirection: 'row', gap: 8, marginTop: 10 },
+  footer: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginTop: 14, paddingTop: 12, borderTopWidth: 1 },
+  price: { fontSize: 18, fontWeight: '800' },
+  view: { paddingHorizontal: 16, paddingVertical: 10, borderRadius: 14, backgroundColor: EMERALD },
+  viewText: { color: GOLD, fontWeight: '800', fontSize: 12 },
 });

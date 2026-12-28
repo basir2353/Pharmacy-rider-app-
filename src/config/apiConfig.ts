@@ -13,12 +13,12 @@ import { Platform } from 'react-native';
  * Release APK: set RIDER_API_BASE_OVERRIDE to '' before assembling Release so
  * only PRODUCTION_API_BASE_URL is used.
  */
-export const PRODUCTION_API_BASE_URL = 'https://hera-api-production-fd853786.up.railway.app'
+export const PRODUCTION_API_BASE_URL = 'https://pharmacy-backend-production-0761e6c1.up.railway.app'
 /**
  * Debug device local integration — PC Wi-Fi LAN IP (Admin + Rider share :4000 / Postgres).
  * Leave empty only when intentionally testing against Railway, or for Release builds.
  */
-export const RIDER_API_BASE_OVERRIDE = 'http://192.168.100.11:4000'
+export const RIDER_API_BASE_OVERRIDE = ''
 
 const DEFAULT_ANDROID = ['http://10.0.2.2:4000', 'http://127.0.0.1:4000'] as const
 const DEFAULT_IOS = ['http://localhost:4000'] as const
@@ -32,7 +32,6 @@ export function getApiCandidates(): string[] {
     return [
       override,
       ...defaults.filter((item) => item !== override && item !== PRODUCTION_API_BASE_URL),
-      PRODUCTION_API_BASE_URL,
     ]
   }
 

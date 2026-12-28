@@ -4,7 +4,7 @@ import { NavigationContainer, DarkTheme, DefaultTheme } from '@react-navigation/
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
-import { SafeAreaProvider } from 'react-native-safe-area-context';
+import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { AuthProvider, useAuth } from './src/context/AuthContext';
 import { I18nProvider, useI18n } from './src/context/I18nContext';
@@ -34,6 +34,7 @@ import { ShiftScreen } from './src/screens/ShiftScreen';
 import { RouteOptimizeScreen } from './src/screens/RouteOptimizeScreen';
 import { Icon, type FaName } from './src/components/Icon';
 import { colors as lightColors } from './src/theme';
+import { PremiumSplash, useSplashDelay } from './src/components/premium';
 
 const AuthStack = createNativeStackNavigator<AuthStackParamList>();
 const AppStack = createNativeStackNavigator<AppStackParamList>();
@@ -55,7 +56,7 @@ function AuthNavigator() {
       <AuthStack.Screen
         name="Register"
         component={RegisterScreen}
-        options={{ headerShown: true, title: t('register.title'), headerTintColor: colors.primary }}
+        options={{ headerShown: false }}
       />
     </AuthStack.Navigator>
   );
@@ -70,7 +71,7 @@ function TabIcon({ label, focused }: { label: string; focused: boolean }) {
     Profile: 'user',
   };
   return (
-    <View style={{ alignItems: 'center' }}>
+    <View style={{ width: 52, height: 30, borderRadius: 15, alignItems: 'center', justifyContent: 'center', backgroundColor: focused ? colors.primarySoft : 'transparent' }}>
       <Icon
         name={icons[label] || 'circle'}
         size="md"
@@ -81,6 +82,7 @@ function TabIcon({ label, focused }: { label: string; focused: boolean }) {
 }
 
 function MainTabs() {
+  const tabInsets = useSafeAreaInsets();
   const { colors } = useTheme();
   const { t } = useI18n();
   return (
@@ -90,8 +92,8 @@ function MainTabs() {
         tabBarActiveTintColor: colors.primary,
         tabBarInactiveTintColor: colors.textMuted,
         tabBarStyle: {
-          height: 64,
-          paddingBottom: 8,
+          height: 70 + tabInsets.bottom,
+          paddingBottom: 8 + tabInsets.bottom,
           paddingTop: 8,
           borderTopColor: colors.border,
           backgroundColor: colors.surface,
@@ -187,6 +189,8 @@ function MainNavigator() {
 function Root() {
   const { booting, authed } = useAuth();
   const { colors, isDark } = useTheme();
+  const splash = useSplashDelay();
+  if (booting || splash) return <PremiumSplash />;
   if (booting) {
     return (
       <View style={[styles.boot, { backgroundColor: colors.background }]}>

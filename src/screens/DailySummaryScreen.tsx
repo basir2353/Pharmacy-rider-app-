@@ -6,6 +6,8 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Card } from '../components/ui';
 import { useI18n } from '../context/I18nContext';
 import { useTheme } from '../context/ThemeContext';
+import { Icon, type FaName } from '../components/Icon';
+import { EMERALD, FadeIn, GOLD, GoldButton, PageHeader } from '../components/premium';
 import { loadRiderDashboard, loadRiderEarnings, loadSystemCurrency } from '../lib/api';
 import { setAppCurrency, useCurrencyConfig } from '../lib/currency';
 import { formatMoney } from '../lib/orderStatus';
@@ -62,73 +64,64 @@ export function DailySummaryScreen() {
     }, [refresh]),
   );
 
+  const total = delivered + pending;
+  const percent = total ? Math.round((delivered / total) * 100) : 0;
+  const card = [styles.card, { backgroundColor: colors.surface }];
+  const stats: [string, string, string][] = [
+    ['check-circle', t('summary.delivered'), String(delivered)],
+    ['hourglass-half', t('summary.pending'), String(pending)],
+    ['money-bill-wave', t('summary.cod'), formatMoney(cod)],
+    ['motorcycle', 'Trips today', String(trips)],
+  ];
+
   return (
     <ScrollView
       style={{ flex: 1, backgroundColor: colors.background }}
-      contentContainerStyle={{
-        paddingTop: insets.top + 8,
-        paddingBottom: 40,
-        paddingHorizontal: spacing.xl,
-      }}
+      contentContainerStyle={{ paddingBottom: 40 }}
       refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => void refresh()} />}
     >
-      <View style={styles.header}>
-        <Pressable onPress={() => navigation.goBack()} hitSlop={8}>
-          <Text style={{ color: colors.primary, fontWeight: '700' }}>←</Text>
-        </Pressable>
-        <Text style={[typography.title, { color: colors.text, flex: 1, textAlign: 'center' }]}>
-          {t('summary.title')}
-        </Text>
-        <View style={{ width: 20 }} />
-      </View>
-      <Text style={{ color: colors.textSecondary, marginBottom: 16, lineHeight: 20 }}>
-        {t('summary.subtitle')}
-      </Text>
-      {error ? <Text style={{ color: colors.danger, marginBottom: 12 }}>{error}</Text> : null}
+      <PageHeader title={t('summary.title')} onBack={() => navigation.goBack()}>
+        <Text style={styles.label}>{t('summary.fees')}</Text>
+        <Text style={styles.value}>{formatMoney(fees)}</Text>
+        <View style={styles.track}>
+          <View style={[styles.fill, { width: `${percent}%` }]} />
+        </View>
+        <Text style={styles.note}>{delivered} of {total} deliveries completed ({percent}%)</Text>
+      </PageHeader>
 
-      <View style={styles.grid}>
-        <Metric colors={colors} label={t('summary.delivered')} value={String(delivered)} />
-        <Metric colors={colors} label={t('summary.pending')} value={String(pending)} />
-        <Metric colors={colors} label={t('summary.fees')} value={formatMoney(fees)} />
-        <Metric colors={colors} label={t('summary.cod')} value={formatMoney(cod)} />
+      <View style={styles.body}>
+        {error ? <Text style={{ color: colors.danger, fontWeight: '700' }}>{error}</Text> : null}
+        <View style={styles.grid}>
+          {stats.map(([icon, label, value], i) => (
+            <View key={label} style={styles.cell}>
+              <FadeIn index={i}>
+                <View style={card}>
+                  <View style={[styles.icon, { backgroundColor: colors.primarySoft }]}>
+                    <Icon name={icon as FaName} size="md" color={colors.primary} />
+                  </View>
+                  <Text style={[styles.number, { color: colors.text }]} numberOfLines={1} adjustsFontSizeToFit>{value}</Text>
+                  <Text style={{ color: colors.textSecondary, fontSize: 12 }}>{label}</Text>
+                </View>
+              </FadeIn>
+            </View>
+          ))}
+        </View>
+        <Text style={{ color: colors.textMuted, fontSize: 12, textAlign: 'center' }}>{t('summary.subtitle')}</Text>
       </View>
-
-      <Card style={{ marginTop: 12, backgroundColor: colors.surface }}>
-        <Text style={{ color: colors.text, fontWeight: '800' }}>Trips logged today</Text>
-        <Text style={{ color: colors.textSecondary, marginTop: 6 }}>
-          {trips} completed delivery record{trips === 1 ? '' : 's'} in today’s earnings range.
-        </Text>
-      </Card>
     </ScrollView>
   );
 }
 
-function Metric({
-  colors,
-  label,
-  value,
-}: {
-  colors: { surface: string; text: string; textSecondary: string };
-  label: string;
-  value: string;
-}) {
-  return (
-    <View style={[styles.metric, shadows.card, { backgroundColor: colors.surface }]}>
-      <Text style={{ fontSize: 20, fontWeight: '800', color: colors.text }}>{value}</Text>
-      <Text style={{ marginTop: 4, color: colors.textSecondary, fontSize: 12, fontWeight: '600' }}>
-        {label}
-      </Text>
-    </View>
-  );
-}
-
 const styles = StyleSheet.create({
-  header: { flexDirection: 'row', alignItems: 'center', marginBottom: 8, gap: 8 },
-  grid: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
-  metric: {
-    width: '48%',
-    flexGrow: 1,
-    borderRadius: radii.md,
-    padding: 14,
-  },
+  label: { marginTop: 18, color: '#F7EFD9', fontSize: 12, fontWeight: '700' },
+  value: { color: '#FFFFFF', fontSize: 38, fontWeight: '800' },
+  track: { height: 8, marginTop: 14, borderRadius: 4, overflow: 'hidden', backgroundColor: 'rgba(255,255,255,0.18)' },
+  fill: { height: 8, backgroundColor: GOLD },
+  note: { marginTop: 7, color: GOLD, fontSize: 12, fontWeight: '700' },
+  body: { padding: 16, gap: 14 },
+  grid: { flexDirection: 'row', flexWrap: 'wrap', gap: 12 },
+  cell: { width: '47%', flexGrow: 1 },
+  card: { padding: 16, borderRadius: 20, elevation: 3 },
+  icon: { width: 42, height: 42, borderRadius: 21, alignItems: 'center', justifyContent: 'center' },
+  number: { marginTop: 12, marginBottom: 2, fontSize: 22, fontWeight: '800' },
 });
