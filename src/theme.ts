@@ -29,7 +29,7 @@ export type AppColors = {
 export const lightColors: AppColors = {
   primary: '#0F8A6A',
   primaryBright: '#17A589',
-  primarySoft: '#E8F7F3',
+  primarySoft: '#FBF6E9',
   primaryDark: '#0B6B52',
   background: '#F5F7FA',
   surface: '#FFFFFF',
@@ -42,7 +42,7 @@ export const lightColors: AppColors = {
   warningSoft: '#FEF3C7',
   badgeAssigned: '#F59E0B',
   badgeAssignedBg: '#FEF3C7',
-  badgePreparing: '#3B82F6',
+  badgePreparing: '#17A589',
   badgePreparingBg: '#DBEAFE',
   badgeOnWay: '#10B981',
   badgeOnWayBg: '#D1FAE5',

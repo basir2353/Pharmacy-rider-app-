@@ -16,6 +16,7 @@ import type {
 import { formatLoginError as formatLoginErrorMessage } from './loginErrors';
 import { loadRiderApplyStoresWithFallback } from './riderApplyStores';
 import { withNextAction } from './orderStatus';
+import { setOffline } from './netStatus';
 
 export { formatLoginErrorMessage as formatLoginError };
 
@@ -100,6 +101,7 @@ async function request(path: string, init: RequestInit = {}, timeoutMs = 25000) 
   for (const base of bases) {
     try {
       const response = await fetchOnce(base, path, init, headers, timeoutMs);
+      setOffline(false);
       API_BASE = base;
       if (!response.ok) {
         let message = `Request failed (${response.status})`;
@@ -111,6 +113,9 @@ async function request(path: string, init: RequestInit = {}, timeoutMs = 25000) 
         } catch {
           /* ignore */
         }
+        if (response.status >= 500) message = 'Server problem. Please try again in a moment.';
+        else if (response.status === 429) message = 'Too many attempts. Please wait a minute and try again.';
+        else if (response.status === 401 && requestToken) message = 'Your session has expired. Please sign in again.';
         const error = new Error(message) as ApiError;
         error.status = response.status;
         error.code = code;
@@ -128,7 +133,8 @@ async function request(path: string, init: RequestInit = {}, timeoutMs = 25000) 
       if (!isTransportFailure(error)) throw error;
     }
   }
-  throw lastError instanceof Error ? lastError : new Error('Network request failed');
+  setOffline(true);
+  throw new Error('Network error. Check your internet connection and try again.');
 }
 
 export async function persistRiderSession(sessionToken: string): Promise<void> {
@@ -275,6 +281,20 @@ export async function registerRider(input: {
     pending: boolean;
     message: string;
   }>;
+}
+
+export async function requestPasswordReset(email: string) {
+  return request('/auth/forgot-password', {
+    method: 'POST',
+    body: JSON.stringify({ email }),
+  }) as Promise<{ ok: boolean; message: string }>;
+}
+
+export async function resetPassword(email: string, code: string, password: string) {
+  return request('/auth/reset-password', {
+    method: 'POST',
+    body: JSON.stringify({ email, code, password }),
+  }) as Promise<{ ok: boolean; message: string }>;
 }
 
 export async function loadRiderMe() {

@@ -3,6 +3,7 @@ import { AppState, type AppStateStatus, type NativeEventSubscription } from 'rea
 import { isTransportFailure, loadRiderOrders, postRiderLocation } from './api';
 import { ensureLocationPermission, getCurrentPosition, classifyLocationError } from './location';
 import { isActiveOrder } from './orderStatus';
+import { syncBackgroundGps } from './backgroundGps';
 
 export type GpsRuntimeStatus =
   | 'idle'
@@ -50,6 +51,7 @@ let snapshot: GpsSnapshot = {
 
 function publish(next: Partial<GpsSnapshot>) {
   snapshot = { ...snapshot, ...next };
+  syncBackgroundGps(snapshot.status);
   listeners.forEach((listener) => listener(snapshot));
 }
 

@@ -38,6 +38,7 @@ import { PerformanceScreen } from './src/screens/PerformanceScreen';
 import { HandoversScreen } from './src/screens/HandoversScreen';
 import { Icon, type FaName } from './src/components/Icon';
 import { colors as lightColors } from './src/theme';
+import { PremiumSplash, useSplashDelay } from './src/components/premium';
 
 const AuthStack = createNativeStackNavigator<AuthStackParamList>();
 const AppStack = createNativeStackNavigator<AppStackParamList>();
@@ -198,7 +199,9 @@ function MainNavigator() {
 function Root() {
   const { booting, authed } = useAuth();
   const { colors, isDark } = useTheme();
-  if (booting) {
+  const splash = useSplashDelay();
+  if (booting || splash) {
+    if (splash && !booting) return <PremiumSplash />;
     return (
       <View style={[styles.boot, { backgroundColor: colors.background }]}>
         <View style={[styles.bootMark, { backgroundColor: colors.primary }]}>

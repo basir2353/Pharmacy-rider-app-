@@ -19,6 +19,7 @@ import {
   restoreRiderSession,
   setRiderAvailability,
 } from '../lib/api';
+import { OfflineBanner } from '../components/OfflineBanner';
 import { setAppCurrency } from '../lib/currency';
 import {
   bootstrapRiderPush,
@@ -182,7 +183,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     [booting, authed, user, rider, error, signIn, signOut, refreshProfile],
   );
 
-  return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
+  return <AuthContext.Provider value={value}>
+      {children}
+      <OfflineBanner />
+    </AuthContext.Provider>;
 }
 
 export function useAuth() {

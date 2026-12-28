@@ -15,6 +15,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Icon, type FaName } from '../components/Icon';
 import { Avatar, Card } from '../components/ui';
+import { SosButton } from '../components/SosButton';
 import { useAuth } from '../context/AuthContext';
 import { useI18n } from '../context/I18nContext';
 import { useOnline } from '../context/OnlineContext';
@@ -105,6 +106,8 @@ export function HomeScreen() {
             </Text>
           </View>
         </View>
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+        <SosButton />
         <Pressable
           style={[styles.bell, { backgroundColor: colors.surface }, shadows.card]}
           onPress={() => navigation.navigate('Notifications')}
@@ -116,6 +119,7 @@ export function HomeScreen() {
             </View>
           ) : null}
         </Pressable>
+        </View>
       </View>
 
       <View style={[styles.body, { paddingHorizontal: spacing.xl }]}>

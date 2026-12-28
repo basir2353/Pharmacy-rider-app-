@@ -8,6 +8,8 @@ import { WebView } from 'react-native-webview';
 import { PrimaryButton } from '../components/ui';
 import { useI18n } from '../context/I18nContext';
 import { useTheme } from '../context/ThemeContext';
+import { Icon, type FaName } from '../components/Icon';
+import { EMERALD, GOLD, PageHeader } from '../components/premium';
 import { loadRiderOrders } from '../lib/api';
 import {
   getGpsSnapshot,
@@ -91,86 +93,50 @@ export function MapScreen() {
     t('map.stepDelivered'),
   ];
 
-  return (
-    <View style={[styles.screen, { paddingTop: insets.top }]}>
-      <View style={styles.header}>
-        <Pressable
-          onPress={() => navigation.goBack()}
-          style={styles.backBtn}
-          accessibilityRole="button"
-          accessibilityLabel={t('common.back')}
-          hitSlop={8}
-        >
-          <Text style={styles.backText}>←</Text>
-        </Pressable>
-        <Text style={styles.title}>{t('map.title')}</Text>
-        {badge ? (
-          <View style={[styles.pill, { backgroundColor: badge.background }]}>
-            <Text style={{ color: badge.color, fontWeight: '800', fontSize: 11 }}>{badge.label}</Text>
-          </View>
-        ) : (
-          <View style={styles.headerSpacer} />
-        )}
-      </View>
+  const activeIndex = ['placed', 'preparing', 'out_for_delivery', 'delivered'].indexOf(order?.status ?? '');
+  const icons = ['clipboard-check', 'box', 'motorcycle', 'flag-checkered'];
 
+  return (
+    <View style={styles.screen}>
+      <PageHeader title={t('map.title')} onBack={() => navigation.goBack()} />
       <View style={styles.mapWrap}>
         <WebView
           originWhitelist={['*']}
-          source={{
-            html: mapHtml(
-              coords.latitude,
-              coords.longitude,
-              order?.number || t('map.you'),
-              colors.primarySoft,
-            ),
-          }}
-          style={styles.map}
+          source={{ html: mapHtml(coords.latitude, coords.longitude, order?.number || t('map.you'), colors.primarySoft) }}
+          style={{ flex: 1 }}
         />
-        {error ? (
-          <View style={styles.mapPlaceholder}>
-            <Text style={styles.placeholderText}>{error}</Text>
-          </View>
-        ) : null}
-
-        {order ? (
-          <View style={styles.overlay}>
-            <Text style={styles.onWay}>
-              {order.status === 'out_for_delivery' ? t('map.onWay') : badge?.label || t('map.stepAssigned')}
-            </Text>
-            <Text style={styles.eta}>{order.addressLine || order.storeAddress || t('order.address')}</Text>
-            <PrimaryButton
-              label={t('map.openTracking')}
-              onPress={() => navigation.navigate('LiveTracking', { number: order.number })}
-            />
-          </View>
-        ) : (
-          <View style={styles.overlay}>
-            <Text style={styles.onWay}>{t('map.noActive')}</Text>
-            <Text style={styles.eta}>{t('map.noActiveHint')}</Text>
-          </View>
-        )}
+        <Pressable style={styles.locate} onPress={() => void refresh()}>
+          <Icon name={'crosshairs' as FaName} size="lg" color={GOLD} />
+        </Pressable>
+        {error ? <Text style={styles.alert}>{error}</Text> : null}
       </View>
 
-      <View style={[styles.stepper, { paddingBottom: Math.max(insets.bottom, 16) }]}>
-        {steps.map((label, index) => {
-          const activeIndex =
-            order?.status === 'placed'
-              ? 0
-              : order?.status === 'preparing'
-                ? 1
-                : order?.status === 'out_for_delivery'
-                  ? 2
-                  : order?.status === 'delivered'
-                    ? 3
-                    : -1;
-          const on = index <= activeIndex;
-          return (
+      <View style={[styles.sheet, { paddingBottom: insets.bottom + 16 }]}>
+        <View style={styles.handle} />
+        <View style={styles.titleRow}>
+          <Text style={styles.onWay}>
+            {order ? (order.status === 'out_for_delivery' ? t('map.onWay') : badge?.label) : t('map.noActive')}
+          </Text>
+          {badge ? <Text style={[styles.pill, { color: badge.color, backgroundColor: badge.background }]}>{badge.label}</Text> : null}
+        </View>
+        <Text style={styles.address}>
+          {order ? order.addressLine || order.storeAddress || t('order.address') : t('map.noActiveHint')}
+        </Text>
+        <View style={styles.stepper}>
+          {steps.map((label, i) => (
             <View key={label} style={styles.step}>
-              <View style={[styles.dot, on && styles.dotOn]} />
-              <Text style={[styles.stepLabel, on && styles.stepLabelOn]}>{label}</Text>
+              <View style={[styles.circle, i <= activeIndex && styles.circleOn]}>
+                <Icon name={icons[i] as FaName} size="md" color={i <= activeIndex ? GOLD : colors.textMuted} />
+              </View>
+              <Text style={[styles.stepLabel, i <= activeIndex && { color: colors.text }]}>{label}</Text>
             </View>
-          );
-        })}
+          ))}
+        </View>
+        {order ? (
+          <Pressable style={styles.cta} onPress={() => navigation.navigate('LiveTracking', { number: order.number })}>
+            <Text style={styles.ctaText}>{t('map.openTracking')}</Text>
+          </Pressable>
+        ) : null}
       </View>
     </View>
   );
@@ -179,65 +145,21 @@ export function MapScreen() {
 function createStyles(colors: AppColors) {
   return StyleSheet.create({
     screen: { flex: 1, backgroundColor: colors.background },
-    header: {
-      paddingHorizontal: spacing.xl,
-      paddingBottom: spacing.sm,
-      flexDirection: 'row',
-      alignItems: 'center',
-      gap: 10,
-    },
-    backBtn: {
-      width: 40,
-      height: 40,
-      borderRadius: 20,
-      backgroundColor: colors.surface,
-      alignItems: 'center',
-      justifyContent: 'center',
-    },
-    backText: { fontSize: 18, color: colors.text, fontWeight: '600' },
-    headerSpacer: { width: 40 },
-    title: { ...typography.title, flex: 1, color: colors.text },
-    pill: { borderRadius: 999, paddingHorizontal: 10, paddingVertical: 4 },
-    mapWrap: { flex: 1, marginHorizontal: spacing.lg, borderRadius: 20, overflow: 'hidden' },
-    map: { flex: 1 },
-    mapPlaceholder: {
-      ...StyleSheet.absoluteFill,
-      backgroundColor: 'rgba(255,255,255,0.88)',
-      alignItems: 'center',
-      justifyContent: 'center',
-      padding: 24,
-      zIndex: 2,
-    },
-    placeholderText: { color: colors.textSecondary, textAlign: 'center' },
-    overlay: {
-      position: 'absolute',
-      left: 12,
-      right: 12,
-      bottom: 12,
-      backgroundColor: colors.surface,
-      borderRadius: 16,
-      padding: 14,
-      gap: 8,
-    },
-    onWay: { fontWeight: '800', fontSize: 16, color: colors.text },
-    eta: { color: colors.textSecondary, fontSize: 12, marginBottom: 4 },
-    stepper: {
-      flexDirection: 'row',
-      justifyContent: 'space-between',
-      paddingHorizontal: spacing.xl,
-      paddingTop: spacing.md,
-      backgroundColor: colors.surface,
-    },
-    step: { alignItems: 'center', flex: 1 },
-    dot: {
-      width: 10,
-      height: 10,
-      borderRadius: 5,
-      backgroundColor: colors.border,
-      marginBottom: 6,
-    },
-    dotOn: { backgroundColor: colors.primary },
-    stepLabel: { fontSize: 10, color: colors.textMuted, fontWeight: '600' },
-    stepLabelOn: { color: colors.primary },
+    mapWrap: { flex: 1, marginTop: -18, zIndex: -1 },
+    locate: { position: 'absolute', right: 16, bottom: 36, width: 52, height: 52, borderRadius: 26, alignItems: 'center', justifyContent: 'center', backgroundColor: EMERALD, elevation: 6 },
+    alert: { position: 'absolute', top: 30, left: 16, right: 16, padding: 12, borderRadius: 14, overflow: 'hidden', textAlign: 'center', fontWeight: '700', color: colors.text, backgroundColor: colors.warningSoft },
+    sheet: { marginTop: -24, paddingHorizontal: 20, paddingTop: 10, borderTopLeftRadius: 30, borderTopRightRadius: 30, backgroundColor: colors.surface, elevation: 16 },
+    handle: { alignSelf: 'center', width: 44, height: 5, borderRadius: 3, marginBottom: 14, backgroundColor: colors.border },
+    titleRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 8 },
+    onWay: { flex: 1, fontSize: 18, fontWeight: '800', color: colors.text },
+    pill: { paddingHorizontal: 12, paddingVertical: 5, borderRadius: 20, overflow: 'hidden', fontSize: 11, fontWeight: '800' },
+    address: { marginTop: 6, color: colors.textSecondary, fontSize: 13, lineHeight: 19 },
+    stepper: { flexDirection: 'row', marginVertical: 18 },
+    step: { flex: 1, alignItems: 'center', gap: 6 },
+    circle: { width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.background },
+    circleOn: { backgroundColor: EMERALD },
+    stepLabel: { fontSize: 10, fontWeight: '700', textAlign: 'center', color: colors.textMuted },
+    cta: { alignItems: 'center', paddingVertical: 16, borderRadius: 18, backgroundColor: GOLD },
+    ctaText: { color: EMERALD, fontSize: 15, fontWeight: '800' },
   });
 }
